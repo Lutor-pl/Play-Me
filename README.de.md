@@ -84,3 +84,7 @@ Ohne `keystore.properties` wird die Release-Fassung mit dem Debug-Schlüssel sig
 ## Autor
 
 Entwickelt von **Lutor** · [github.com/Lutor-pl](https://github.com/Lutor-pl)
+
+## Datenschutz
+
+Siehe [PRIVACY.md](PRIVACY.md) – Play Me sammelt keine Daten.

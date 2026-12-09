@@ -84,3 +84,7 @@ Without a `keystore.properties` file the release is signed with the debug key.
 ## Author
 
 Developed by **Lutor** · [github.com/Lutor-pl](https://github.com/Lutor-pl)
+
+## Privacy
+
+See [PRIVACY.md](PRIVACY.md) – Play Me collects no data.
