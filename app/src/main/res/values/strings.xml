@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">Amoenus Launcher</string>
+    <string name="home_service_label">Amoenus Home-Taste</string>
+    <string name="home_service_description">Leitet die Home-Taste der Fernbedienung zum Amoenus Launcher um. Der Dienst liest keine Bildschirminhalte und keine Eingaben außer der Home-Taste.</string>
+</resources>
