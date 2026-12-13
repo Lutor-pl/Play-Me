@@ -4,7 +4,7 @@
 
 ![Play Me – Startseite mit Weiterschauen](screenshots/01-start.jpg)
 
-**Play Me** ist ein Video- und Musik-Player für Android TV. Er spielt Filme, Serien und Musik von **USB-Sticks und Festplatten** und von Netzwerkfreigaben über **SMB, NFS und DLNA** – mit Weiterschauen, Vorschaubildern, Kapiteln und ruhigem Mattglas-Design. Entstanden ist er, weil mir kein anderer Player gefallen hat oder so funktioniert hat, wie ich es wollte.
+**Play Me** ist ein Video- und Musik-Player für Android TV. Er spielt Filme, Serien und Musik von **USB-Sticks und Festplatten** und von Netzwerkfreigaben über **SMB, NFS und DLNA** – mit Weiterschauen, Vorschaubildern, Kapiteln und ruhigem dunklem Design mit Gold-Akzenten. Entstanden ist er, weil mir kein anderer Player gefallen hat oder so funktioniert hat, wie ich es wollte.
 
 Play Me ist eine eigene App. Sie läuft mit jedem Launcher und nutzt denselben Player und dasselbe Design wie der [Amoenus Launcher](https://github.com/Lutor-pl/Amoenus-Launcher-2.0).
 
