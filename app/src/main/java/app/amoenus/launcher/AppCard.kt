@@ -43,7 +43,7 @@ import androidx.compose.runtime.getValue
 /** false, solange der Launcher im Hintergrund ist: Kacheln geben dann ihre Bilder frei. */
 val LocalArtworkEnabled = compositionLocalOf { true }
 
-class ArtworkSource(val repo: AppRepository, val cache: ArtworkCache)
+class ArtworkSource(val repo: AppRepository, val cache: ArtworkCache, val disk: DiskArtwork? = null)
 val LocalArtworkSource = compositionLocalOf<ArtworkSource> { error("ArtworkSource fehlt") }
 
 @Composable
@@ -64,10 +64,12 @@ fun AppCard(
     ) {
         value = if (!enabled) null else source.cache.get(key)
             ?: withContext(Dispatchers.IO) {
-                val a = source.repo.loadArtwork(app) ?: return@withContext null
-                if (!mono) a else {
-                    val m = Monochrome.convert(a.bitmap)
-                    Artwork(m.bitmap, a.isBanner, m.darkTile)
+                source.disk?.load(key, app.packageName) ?: run {
+                    val a = source.repo.loadArtwork(app) ?: return@withContext null
+                    (if (!mono) a else {
+                        val m = Monochrome.convert(a.bitmap)
+                        Artwork(m.bitmap, a.isBanner, m.darkTile)
+                    }).also { source.disk?.save(key, app.packageName, it) }
                 }
             }?.also { source.cache.put(key, it) }
     }

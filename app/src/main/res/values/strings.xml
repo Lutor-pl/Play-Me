@@ -1,5 +1,5 @@
 <resources>
     <string name="app_name">Amoenus Launcher</string>
-    <string name="home_service_label">Amoenus Home-Taste</string>
-    <string name="home_service_description">Leitet die Home-Taste der Fernbedienung zum Amoenus Launcher um. Der Dienst liest keine Bildschirminhalte und keine Eingaben außer der Home-Taste.</string>
+    <string name="home_service_label">Amoenus Home button</string>
+    <string name="home_service_description">Optional. Makes the remote\'s Home button open Amoenus Launcher on devices where the default launcher cannot be changed. The service only detects the Home and All apps buttons and whether the original launcher is in front. It does not read screen content or any other input, and nothing is stored or shared. You can turn it off here at any time.</string>
 </resources>

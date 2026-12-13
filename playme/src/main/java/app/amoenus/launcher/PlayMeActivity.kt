@@ -23,8 +23,6 @@ import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -113,7 +111,7 @@ class PlayMeActivity : ComponentActivity() {
         registerReceiver(receiver, IntentFilter().apply {
             addAction(Intent.ACTION_MEDIA_MOUNTED); addAction(Intent.ACTION_MEDIA_UNMOUNTED); addAction(Intent.ACTION_MEDIA_REMOVED); addDataScheme("file")
         })
-        setContent { PlayMeApp(bg, tick.intValue) { finish() } }
+        setContent { FigtreeText { PlayMeApp(bg, tick.intValue) { finish() } } }
         // Mattglas der Fenster: einmal den Hintergrund aufnehmen, sobald er gezeichnet ist
         window.decorView.postDelayed({ Backdrop.capture(this) }, 350)
     }
@@ -891,7 +889,8 @@ internal fun AddShareWindow(onDone: (PmSource) -> Unit) {
         PmSources.add(ctx, src, null)
         onDone(src)
     }
-    CenterWindow(440.dp) {
+    // Oben statt mittig: die Bildschirmtastatur (untere Hälfte) verdeckt so die Eingabefelder nicht
+    CenterWindow(440.dp, top = 28.dp) {
         // Titel mittig über den Reitern
         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { FrostTitle(tr("Freigabe hinzufügen")) }
         val first = remember(step) { FocusRequester() }
@@ -1029,7 +1028,6 @@ internal fun PmSideMenu(sources: List<PmSource>, current: String?, open: Boolean
         return
     }
     // Graphit-Glas wie in den Mediatheken (gut lesbar über Kacheln und Bildern)
-    CompositionLocalProvider(LocalPlainGlass provides true) {
     Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.45f))) {
         Column(Modifier.padding(start = 14.dp, top = 18.dp, bottom = 18.dp).fillMaxHeight().width(272.dp)
             .background(Color(0xFF0E171E).copy(alpha = 0.88f), RoundedCornerShape(24.dp)).frosted(RoundedCornerShape(24.dp)).trapFocusExceptRight()
@@ -1063,7 +1061,6 @@ internal fun PmSideMenu(sources: List<PmSource>, current: String?, open: Boolean
             }
         }
     }
-    }
 }
 
 // ---------------------------------------------------------------- Weiterschauen: langes OK
@@ -1085,7 +1082,6 @@ internal fun ContinueMenu(id: String, onClose: () -> Unit, onChanged: () -> Unit
     LaunchedEffect(Unit) { delay(80); runCatching { first.requestFocus() } }
     val okDown = remember { booleanArrayOf(false) }
     fun entry() = PmEntry(path.substringAfterLast('/'), path, false, 0, 0)
-    CompositionLocalProvider(LocalPlainGlass provides true) {
     Box(
         Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.35f))
             .onPreviewKeyEvent { k ->
@@ -1116,7 +1112,6 @@ internal fun ContinueMenu(id: String, onClose: () -> Unit, onChanged: () -> Unit
                 if (started) GlassRow(tr("Aus Weiterschauen entfernen"), { LocalProgress.remove(ctx, id); onChanged(); onClose() }, icon = Icons.Outlined.RemoveCircleOutline)
             }
         }
-    }
     }
 }
 

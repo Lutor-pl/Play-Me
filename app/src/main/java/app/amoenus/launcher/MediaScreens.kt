@@ -44,15 +44,13 @@ import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Info
-import androidx.compose.material.icons.outlined.Movie
 import androidx.compose.material.icons.outlined.MoreHoriz
-import androidx.compose.material.icons.outlined.OpenInNew
+import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.RestartAlt
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Tune
-import androidx.compose.material.icons.outlined.Tv
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
@@ -69,7 +67,6 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -85,7 +82,6 @@ import androidx.compose.ui.unit.sp
 import androidx.tv.material3.Icon
 import androidx.tv.material3.Text
 import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -159,7 +155,7 @@ internal fun LauncherItemMenu(engine: PlexEngine, item: PlexMediaItem, play: (St
     }
     // Wie in den Mediatheken: Graphit-Glas und die schlichte Schrift (das Launcher-Theme gibt sonst weite
     // Buchstaben und hohe Zeilen vor – „Serie zur Watchlist hinzufügen“ brach dann um)
-    CompositionLocalProvider(LocalMedia provides env, LocalPlainGlass provides true,
+    CompositionLocalProvider(LocalMedia provides env,
         androidx.tv.material3.LocalTextStyle provides androidx.compose.ui.text.TextStyle.Default) { ItemMenu(item, onClose) }
 }
 
@@ -351,7 +347,7 @@ private fun SideMenu(env: MediaEnv, sections: List<PlexSection>, current: MediaR
     LaunchedEffect(open, page) {
         if (!open || page != null) return@LaunchedEffect
         delay(30)
-        val target = currentKey?.takeIf { k -> k == MediaRoute.Account.id || k.startsWith("set:") }?.let { "profile" } ?: currentKey ?: MediaRoute.Home.id
+        val target = currentKey?.takeIf { k -> k == MediaRoute.Account.id || k.startsWith("set:") }?.let { "settings" } ?: currentKey ?: MediaRoute.Home.id
         runCatching { req(target).requestFocus() }
     }
     val entries = buildList {
@@ -361,13 +357,12 @@ private fun SideMenu(env: MediaEnv, sections: List<PlexSection>, current: MediaR
         add(Triple(MediaRoute.History as MediaRoute, tr("Verlauf"), MediaGlyph.History))
         sections.forEach { add(Triple(MediaRoute.Section(it) as MediaRoute, it.title, if (it.isShows) MediaGlyph.Shows else MediaGlyph.Movies)) }
     }
-    // Mattglas braucht ein weichgezeichnetes Bild der Seite: aufnehmen, wenn das Menü zu ist und die Seite steht
-    val activity = androidx.compose.ui.platform.LocalContext.current as? android.app.Activity
-    LaunchedEffect(open, currentKey) { if (!open && activity != null) { delay(900); Backdrop.capture(activity) } }
+    // Ganzes Fenster in der Schrift der Player-Menüs (Figtree), auch die Einstellungsseiten darin
+    CompositionLocalProvider(androidx.tv.material3.LocalTextStyle provides androidx.tv.material3.LocalTextStyle.current.copy(fontFamily = Figtree)) {
     Box(Modifier.fillMaxHeight().width(width)) {
         // Aufgeklappt: schwebendes Mattglas-Fenster wie im Launcher, mit Abstand zum Rand
         if (open) Box(Modifier.padding(start = 14.dp, top = 18.dp, bottom = 18.dp).fillMaxHeight().width(width - 14.dp)
-            .frosted(RoundedCornerShape(24.dp)))
+            .background(Pop.Bg, RoundedCornerShape(24.dp)))
         if (open && page != null) Box(
             Modifier.fillMaxHeight().width(width).padding(start = 26.dp, end = 12.dp, top = 30.dp, bottom = 30.dp)
                 .onFocusChanged { if (it.hasFocus) onOpenChange(true) }
@@ -393,67 +388,59 @@ private fun SideMenu(env: MediaEnv, sections: List<PlexSection>, current: MediaR
             verticalArrangement = if (open) Arrangement.spacedBy(2.dp) else Arrangement.spacedBy(10.dp, Alignment.CenterVertically),
             horizontalAlignment = if (open) Alignment.Start else Alignment.CenterHorizontally,
         ) {
-            key("profile") { ProfileTile(open, current.id == MediaRoute.Account.id, canEnter, Modifier.focusRequester(req("profile"))) { push("account") } }
-            if (open) Spacer(Modifier.height(10.dp))
+            // Ganz oben nur das Profilbild (ohne Namen)
+            if (open) key("avatar") { ProfileAvatar(Modifier.padding(start = 12.dp, top = 2.dp, bottom = 10.dp)) }
             entries.forEachIndexed { i, (route, label, glyph) ->
                 key(route.id) {
-                    if (open && i == 4) Box(Modifier.padding(vertical = 6.dp, horizontal = 10.dp).fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = 0.16f)))
+                    if (open && i == 4) Box(Modifier.padding(vertical = 6.dp, horizontal = 10.dp).fillMaxWidth().height(1.dp).background(Pop.Line))
                     if (open || route == MediaRoute.Home)
                         MenuItem(label, glyph, open, selected = route.id == currentKey, canEnter = canEnter, modifier = Modifier.focusRequester(req(route.id))) { if (open) onPick(route) else onOpenChange(true) }
                 }
             }
+            // Unter den Mediatheken: Einstellungen (Profil wechseln, Server, Video und Audio, Wiedergabe) mit dem Profilbild
+            if (open) key("settings") {
+                Box(Modifier.padding(vertical = 6.dp, horizontal = 10.dp).fillMaxWidth().height(1.dp).background(Pop.Line))
+                MenuItem(tr("Einstellungen"), MediaGlyph.Gear, true, selected = current.id == MediaRoute.Account.id, canEnter = canEnter,
+                    modifier = Modifier.focusRequester(req("settings"))) { push("account") }
+            }
         }
     }
 }
+}
 
-/** Oben im Menü: Profil (Plex-Konto). OK öffnet Profil wechseln, Server und Einstellungen. */
+/** Oben im Menü: nur das Profilbild des angemeldeten Plex-Profils (nicht wählbar). */
 @Composable
-private fun ProfileTile(expanded: Boolean, selected: Boolean, canEnter: () -> Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
+private fun ProfileAvatar(modifier: Modifier = Modifier) {
     val env = LocalMedia.current
     var account by remember { mutableStateOf(env.cache["account"] as PlexUser?) }
-    // Nach Profilwechsel (reset leert den Speicher, refreshTick ändert sich) Name und Bild neu holen
+    // Nach Profilwechsel (reset leert den Speicher, refreshTick ändert sich) Bild neu holen
     LaunchedEffect(env.refreshTick) {
         (env.cache["account"] as PlexUser?)?.let { account = it; return@LaunchedEffect }
         env.source.account()?.let { account = it; env.cache["account"] = it }
     }
-    val interaction = remember { MutableInteractionSource() }
-    val focused by interaction.collectIsFocusedAsState()
-    Row(
-        modifier.then(if (expanded) Modifier.fillMaxWidth() else Modifier.width(46.dp)).height(46.dp).glassFocus(focused, RoundedCornerShape(if (expanded) 17.dp else 23.dp))
-            // Eingeklappt nicht wählbar: ◀ landet immer auf dem Häuschen, nie auf dem Profilbild
-            .focusProperties { canFocus = expanded && (focused || canEnter()) }
-            .clickable(interactionSource = interaction, indication = null, onClick = onClick)
-            .padding(horizontal = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Avatar(account?.title, 30.dp, focused, account?.thumb)
-        if (expanded) {
-            Spacer(Modifier.width(10.dp))
-            Text(account?.title ?: tr("Profil"), color = if (focused) MediaUi.FocusText else if (selected) MediaUi.Orange else Color.White,
-                fontSize = Glass.TitleSize, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-    }
+    Box(modifier) { Avatar(account?.title, 40.dp, false, account?.thumb) }
 }
 
 @Composable
 private fun MenuItem(label: String, glyph: MediaGlyph, expanded: Boolean, selected: Boolean, canEnter: () -> Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
-    val fg = if (focused) MediaUi.FocusText else if (selected) MediaUi.Orange else Color.White
+    val fg = if (focused) Pop.FocusText else if (selected) Pop.Gold else Color.White
     Row(
-        modifier.then(if (expanded) Modifier.fillMaxWidth() else Modifier.width(44.dp)).height(40.dp).glassFocus(focused, RoundedCornerShape(if (expanded) 17.dp else 12.dp))
+        modifier.then(if (expanded) Modifier.fillMaxWidth() else Modifier.width(44.dp)).height(42.dp)
+            .background(if (focused) Pop.Focus else Color.Transparent, RoundedCornerShape(if (expanded) 16.dp else 12.dp))
             // Fokus kommt nur mit ◀ hinein – nicht, wenn beim Seitenwechsel die gewählte Kachel verschwindet
             .focusProperties { canFocus = focused || canEnter() }
             .clickable(interactionSource = interaction, indication = null, onClick = onClick)
             .padding(horizontal = if (expanded) 12.dp else 11.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (expanded) Box(Modifier.size(Glass.IconBox).clip(RoundedCornerShape(8.dp)).background((if (focused) MediaUi.FocusText else Color.White).copy(alpha = 0.12f)),
-            contentAlignment = Alignment.Center) { MediaIcon(glyph, if (focused) MediaUi.FocusText else Color.White, Modifier.size(17.dp)) }
-        else MediaIcon(glyph, if (focused) MediaUi.FocusText else Color.White, Modifier.size(22.dp))
+        if (expanded) Box(Modifier.size(Glass.IconBox).clip(RoundedCornerShape(8.dp)).background((if (focused) Pop.FocusText else Color.White).copy(alpha = 0.1f)),
+            contentAlignment = Alignment.Center) { MediaIcon(glyph, fg, Modifier.size(17.dp)) }
+        else MediaIcon(glyph, if (focused) Pop.FocusText else Color.White, Modifier.size(22.dp))
         if (expanded) {
             Spacer(Modifier.width(10.dp))
-            Text(label, color = fg, fontSize = Glass.RowTitle, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(label, color = fg, fontFamily = Figtree, fontSize = 15.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }
@@ -590,18 +577,6 @@ internal fun DockTile(onClick: () -> Unit, interaction: MutableInteractionSource
 
 /** Abstand der untersten Reihe zum Bildschirmrand – die Kacheln hängen nicht ganz unten. */
 internal val RowLift = 28.dp
-
-/** Raster, das nicht selbst mitscrollt – die gewählte Zeile rastet über [pinGridLine] oben ein. */
-@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
-@Composable
-private fun StillGrid(content: @Composable () -> Unit) {
-    val spec = remember {
-        object : androidx.compose.foundation.gestures.BringIntoViewSpec {
-            override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float = 0f
-        }
-    }
-    CompositionLocalProvider(androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides spec) { content() }
-}
 
 /** Gewählte Kachel für das Vorschau-Fenster – wechselt erst nach einer halben Sekunde Verweilen. */
 @Composable
@@ -1483,7 +1458,7 @@ private fun SeasonBar(seasons: List<PlexMediaItem>, selected: PlexMediaItem?, me
         state = state,
         modifier = Modifier.padding(start = 36.dp, top = 18.dp).width(chipW * visible + gap * (visible - 1))
             // Hinein (▲) immer auf die gewählte Staffel
-            .focusProperties { @Suppress("DEPRECATION") enter = {
+            .focusProperties { enter = {
                 val key = selected?.let { it.ratingKey ?: it.key }
                 if (key != null && state.layoutInfo.visibleItemsInfo.any { it.key == key }) mem.req("s/${selected.ratingKey}") else FocusRequester.Default
             } }
@@ -1761,7 +1736,7 @@ private fun MoreExtras(current: PlexMediaItem, main: PlexMediaItem, onClose: () 
         engine = engines[(engines.indexOf(engine) + 1) % engines.size]
         PlayerSettings.setTitleEngine(ctx, titleKey, engine.takeIf { it != PlayerSettings.ENGINE_AUTO })
     }, icon = Icons.Outlined.Tune, value = when (engine) { PlayerSettings.ENGINE_MPV -> "mpv"; PlayerSettings.ENGINE_MEDIA3 -> "Android"; else -> tr("Automatisch") })
-    GlassRow(tr("In der Plex-App öffnen"), { onClose(); env.actions.openInPlex(current) }, icon = Icons.Outlined.OpenInNew)
+    GlassRow(tr("In der Plex-App öffnen"), { onClose(); env.actions.openInPlex(current) }, icon = Icons.AutoMirrored.Outlined.OpenInNew)
 }
 
 // ================================================================================== Watchlist

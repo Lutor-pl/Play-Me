@@ -23,7 +23,7 @@ class PlayMePreviewTest {
     @get:Rule val rule = createAndroidComposeRule<androidx.activity.ComponentActivity>()
 
     private val usb = PmSource("usb:6D1C", "usb", "Serien", root = "/storage/6D1C", domain = "33,8 GB")
-    private val smb = PmSource("smb:1", "smb", "Medien-Server · HD Filme", host = "192.168.1.10", share = "HD Filme")
+    private val smb = PmSource("smb:1", "smb", "Medien-Server · HD Filme", host = "192.168.1.20", share = "HD Filme")
 
     private fun poster(w: Int, h: Int, hue: Float, seed: Int): Bitmap {
         val b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888); val c = Canvas(b)

@@ -19,6 +19,10 @@
 
     <!-- Paket-Sichtbarkeit ab Android 11: nur startbare Apps, kein QUERY_ALL_PACKAGES nötig -->
     <queries>
+        <!-- Seite für Bedienungshilfen (fehlt auf manchen Boxen) -->
+        <intent>
+            <action android:name="android.settings.ACCESSIBILITY_SETTINGS" />
+        </intent>
         <package android:name="app.amoenus.playme" />
         <!-- Trailer: YouTube-App (Android TV, Fire TV, Handy-Fassung) -->
         <package android:name="com.google.android.youtube.tv" />

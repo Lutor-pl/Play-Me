@@ -98,7 +98,13 @@ class MainActivity : ComponentActivity() {
 
         val memoryClassMb = (getSystemService(ACTIVITY_SERVICE) as ActivityManager).memoryClass
         cache = ArtworkCache(minOf(memoryClassMb * 1024 * 1024 / 8, 16 * 1024 * 1024))
-        val source = ArtworkSource(repo, cache)
+        val disk = DiskArtwork(this)
+        val source = ArtworkSource(repo, cache, disk)
+        // Kaltstart (z. B. nachdem das System den Launcher im Hintergrund beendet hat): Bilder der Leiste sofort aus den Dateien
+        runCatching {
+            val prefix = if (state.look().monochrome) "mono:" else ""
+            state.favoriteApps().forEach { a -> disk.load(prefix + a.packageName, a.packageName)?.let { cache.put(prefix + a.packageName, it) } }
+        }
 
         ContextCompat.registerReceiver(
             this,
@@ -117,7 +123,7 @@ class MainActivity : ComponentActivity() {
 
         // Oberfläche als Funktion: im Hintergrund wird sie ganz abgebaut (gibt Grafikspeicher frei) und bei der Rückkehr neu aufgebaut
         showUi = { setContent {
-            MaterialTheme(colorScheme = darkColorScheme()) {
+            MaterialTheme(colorScheme = darkColorScheme()) { FigtreeText {
                 CompositionLocalProvider(
                     LocalArtworkEnabled provides artworkEnabled.value,
                     LocalArtworkSource provides source,
@@ -186,11 +192,11 @@ class MainActivity : ComponentActivity() {
                         // Solange ein Fenster offen ist, kann die Auswahl die Startseite nicht betreten
                         val windowOpen = panel != Panel.None || menuApp != null || !Profiles.welcomeDone ||
                             (pickerVisible.value && Profiles.enabled) || pinCheckFor != null || pinSetFor != null
-                        // Mattglas: Startseite alle 1,5 s klein abfotografieren, solange kein Fenster darüber liegt
+                        // Hintergrund für „Alle Apps“ und „Bild auswählen“: Startseite alle 3 s klein abfotografieren, solange kein Fenster darüber liegt
                         val captureAllowed by rememberUpdatedState(panel == Panel.None && menuApp == null && pinCheckFor == null && pinSetFor == null && !createFromPicker)
                         LaunchedEffect(Unit) {
                             while (true) {
-                                delay(1500)
+                                delay(3000)
                                 if (captureAllowed && lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) Backdrop.capture(this@MainActivity)
                             }
                         }
@@ -236,6 +242,7 @@ class MainActivity : ComponentActivity() {
                                 onOpen = { if (it == Panel.Apps) appsTab = AppsTab.All; panel = it },
                                 onSystemSettings = { openSettings(Settings.ACTION_SETTINGS) },
                             )
+                            Panel.System -> SystemPanel(isDefault || serviceOn, onOpen = { panel = it }, onSystemSettings = { openSettings(Settings.ACTION_SETTINGS) })
                             Panel.Language -> LanguagePanel()
                             Panel.Interface -> InterfacePanel(state) { panel = it }
                             Panel.InterfaceApps -> InterfaceAppsPanel(state, plex, onConnectFor = { plexToggle = it; panel = Panel.PlexConnect }, onOpen = { panel = it })
@@ -345,7 +352,7 @@ class MainActivity : ComponentActivity() {
                         )
                     }
                 }
-            }
+            } }
         } }
         showUi()
     }
@@ -509,7 +516,11 @@ class MainActivity : ComponentActivity() {
     )
 
     private fun openSettings(action: String) {
-        if (!safeStart(Intent(action), toast = false)) safeStart(Intent(Settings.ACTION_SETTINGS))
+        // Manche Boxen (z. B. Mi Box) haben keine eigene Seite dafür: dann die Geräteeinstellungen öffnen
+        // („frameworkpackagestubs“ ist nur ein Platzhalter, der „keine App“ meldet)
+        val intent = Intent(action)
+        val target = intent.resolveActivity(packageManager)?.packageName
+        if (target == null || target.contains("frameworkpackagestubs") || !safeStart(intent, toast = false)) safeStart(Intent(Settings.ACTION_SETTINGS))
     }
 
     private fun safeStart(intent: Intent, toast: Boolean = true): Boolean = try {

@@ -3,6 +3,8 @@
 
 package app.amoenus.launcher
 
+import androidx.compose.foundation.background
+
 import android.app.Activity
 import android.graphics.Bitmap
 import android.os.Build
@@ -45,6 +47,8 @@ object Backdrop {
     private const val W = 240
     private const val H = 135
     private val main = Handler(Looper.getMainLooper())
+    /** Weichzeichnen im Hintergrund, damit die Startseite dabei nicht ruckelt. */
+    private val work by lazy { android.os.HandlerThread("backdrop").apply { start() }.let { Handler(it.looper) } }
 
     fun capture(activity: Activity) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
@@ -54,8 +58,8 @@ object Backdrop {
         val bmp = Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888)
         runCatching {
             PixelCopy.request(window, bmp, { result ->
-                if (result == PixelCopy.SUCCESS) image = blur(bmp).asImageBitmap() else bmp.recycle()
-            }, main)
+                if (result == PixelCopy.SUCCESS) { val img = blur(bmp).asImageBitmap(); main.post { image = img } } else bmp.recycle()
+            }, work)
         }.onFailure { bmp.recycle() }
     }
 
@@ -101,33 +105,8 @@ object Backdrop {
     }
 }
 
-/**
- * Mattglas-Fläche für Fenster: weichgezeichnete Startseite dahinter, heller Schleier, Glanz von oben
- * und eine helle Glaskante. Ohne Aufnahme (direkt nach dem Start) dunkles Graphit wie bisher.
- */
-fun Modifier.glass(shape: Shape): Modifier = composed {
-    val img = Backdrop.image
-    val root = LocalView.current.rootView
-    var pos by remember { mutableStateOf(Offset.Zero) }
-    this
-        .onGloballyPositioned { pos = it.positionInRoot() }
-        .clip(shape)
-        .drawBehind {
-            if (img != null && root.width > 0) {
-                drawImage(
-                    img,
-                    srcOffset = IntOffset.Zero, srcSize = IntSize(img.width, img.height),
-                    dstOffset = IntOffset(-pos.x.roundToInt(), -pos.y.roundToInt()), dstSize = IntSize(root.width, root.height),
-                    filterQuality = FilterQuality.Low,
-                )
-                drawRect(Color.White.copy(alpha = 0.14f))
-                drawRect(Brush.verticalGradient(0f to Color.White.copy(alpha = 0.16f), 0.40f to Color.Transparent))
-            } else {
-                drawRect(Glass.Graphite.copy(alpha = 0.94f))
-            }
-        }
-        .border(1.5.dp, Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.45f), Color.White.copy(alpha = 0.14f))), shape)
-}
+/** Fensterfläche im Launcher: sehr dunkles Nachtblau wie im Player. */
+fun Modifier.glass(shape: Shape): Modifier = this.clip(shape).background(Pop.Bg)
 
 /** Ganzer Bildschirm: weichgezeichnete Startseite, leicht abgedunkelt – hinter großen Fenstern (Alle Apps, Bild auswählen). */
 fun Modifier.blurredScreen(): Modifier = drawBehind {

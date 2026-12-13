@@ -20,13 +20,13 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ChevronLeft
-import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.Dns
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.Speed
 import androidx.compose.material.icons.outlined.Upload
 import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.material.icons.outlined.Lock
@@ -88,9 +88,8 @@ private fun SetRow(
     GlassRow(
         title, onClick,
         modifier.then(if (restore != null) Modifier.safeFocus(restore.focus) else Modifier).focusRequester(self).onFocusChanged { if (it.isFocused && memory != null && pageId != null) memory[pageId] = title },
-        leading = radio?.let { r -> { RadioDot(r) } },
         icon = icon, value = value, subtitle = subtitle, chevron = false, // ohne › – ◀ und OK reichen
-        trailing = toggle?.let { on -> { Spacer(Modifier.width(8.dp)); GlassSwitch(on) } },
+        trailing = toggle?.let { on -> { Spacer(Modifier.width(8.dp)); GlassSwitch(on) } } ?: radio?.let { r -> { Spacer(Modifier.width(8.dp)); CheckMark(r) } },
     )
 }
 
@@ -129,9 +128,10 @@ private fun SetPage(title: String, subtitle: String? = null, focusKey: Any? = nu
         // Verschwindet beim Seitenwechsel die gewählte Zeile, holt Android den Fokus selbst zurück und nähme die
         // erste Zeile – hier landet er stattdessen gleich auf der gemerkten Zeile
         Column(Modifier.fillMaxSize()
-            .focusProperties { @Suppress("DEPRECATION") enter = { restore.focus.target } }
+            .focusProperties { enter = { restore.focus.target } }
             .onFocusChanged { inside = it.hasFocus; if (it.hasFocus && !headerFocused) settled = true }
-            .onPreviewKeyEvent { e -> panelArrows(e, inside, back) }
+            // Erst nach den Zeilen: Zeilen mit ◀ ▶-Wert (z. B. Mbit/s im Fernzugriff) bekommen die Pfeile zuerst
+            .onKeyEvent { e -> panelArrows(e, inside, back) }
             .trapFocus()) {
             FrostTitle(title, Modifier.focusProperties { canFocus = !settled }.focusRequester(header)
                 .onFocusChanged { headerFocused = it.isFocused }.focusable(), leading = {
@@ -189,15 +189,11 @@ fun AccountPage(env: MediaEnv) {
     LaunchedEffect(env.refreshTick) { if (account == null) env.source.account()?.let { account = it; env.cache["account"] = it } }
     val local = env.source.serverLabel().second
     val where = if (local) tr("Im Heimnetz") else tr("Fernzugriff")
-    SetPage(tr("Profil")) { first ->
+    SetPage(tr("Einstellungen")) { first ->
+        // Nur das Profilbild, ohne Namen
         item {
-            Row(Modifier.padding(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                Avatar(account?.title, 44.dp, thumb = account?.thumb)
-                Spacer(Modifier.width(12.dp))
-                Column {
-                    Text(account?.title ?: "…", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(where, color = MediaUi.Dim, fontSize = 12.sp)
-                }
+            Box(Modifier.fillMaxWidth().padding(vertical = 6.dp), contentAlignment = Alignment.Center) {
+                Avatar(account?.title, 48.dp, thumb = account?.thumb)
             }
         }
         item { SetRow(tr("Profil wechseln"), { env.open(MediaRoute.Settings("users")) }, Modifier.focusRequester(first), icon = Icons.Outlined.People, chevron = true) }
@@ -431,6 +427,7 @@ private fun AudioOutputPage() {
 private fun PlaybackPage(env: MediaEnv) {
     val ctx = LocalContext.current
     var engine by remember { mutableStateOf(PlayerSettings.engine(ctx)) }
+    var xvid by remember { mutableStateOf(PlayerSettings.xvidMode(ctx)) }
     val intro = remember(env.refreshTick) { PlayerSettings.introMode(ctx) }
     SetPage(tr("Wiedergabe")) { first ->
         item { SetSection(tr("Abspielen mit")) }
@@ -441,6 +438,29 @@ private fun PlaybackPage(env: MediaEnv) {
         }
         engines.forEach { (k, t) ->
             item { SetRow(t.first, { engine = k; PlayerSettings.setEngine(ctx, k) }, if (k == engine) Modifier.focusRequester(first) else Modifier, t.second, radio = k == engine) }
+        }
+        // Xvid/DivX/AVI in mpv: Bild per Prozessor oder über den Chip des Fernsehers (gilt für dieses Gerät)
+        if (PlayerSettings.mpvSupported) {
+            item { SetSection(tr("Decoder")) }
+            item { SetRow(tr("Automatisch"), { xvid = PlayerSettings.XVID_AUTO; PlayerSettings.setXvidMode(ctx, PlayerSettings.XVID_AUTO) },
+                subtitle = tr("Wählt je Film das Beste für dieses Gerät"), radio = xvid == PlayerSettings.XVID_AUTO) }
+            item {
+                var rem by remember { mutableStateOf(PlayerSettings.rememberDecoder(ctx)) }
+                SetRow(tr("Pro Film bzw. Serie merken"), { rem = !rem; PlayerSettings.setRememberDecoder(ctx, rem) },
+                    subtitle = tr("Im Player gewählter Decoder gilt für den ganzen Film bzw. die ganze Serie"), toggle = rem)
+            }
+            item {
+                androidx.compose.foundation.layout.Box(Modifier.padding(horizontal = 14.dp, vertical = 4.dp).fillMaxWidth().height(1.dp)
+                    .background(androidx.compose.ui.graphics.Color.White.copy(alpha = 0.16f)))
+            }
+            PlayerSettings.XVID_MODES.forEach { k ->
+                // Leichte Linie vor den Software-Decodern (Prozessor statt Chip)
+                if (k == PlayerSettings.XVID_MEDIA3_SOFT) item {
+                    androidx.compose.foundation.layout.Box(Modifier.padding(horizontal = 14.dp, vertical = 4.dp).fillMaxWidth().height(1.dp)
+                        .background(androidx.compose.ui.graphics.Color.White.copy(alpha = 0.16f)))
+                }
+                item { SetRow(PlayerSettings.xvidLabel(k), { xvid = k; PlayerSettings.setXvidMode(ctx, k) }, radio = xvid == k) }
+            }
         }
         item { SetSection(tr("Weiteres")) }
         item { SetRow(tr("Vorspann überspringen"), { env.open(MediaRoute.Settings("intro")) },
@@ -529,7 +549,7 @@ private fun ServerDashboardPage(env: MediaEnv, id: String) {
     Box(Modifier.fillMaxSize().then(if (embedded) Modifier else Modifier.padding(start = 30.dp, end = 30.dp, top = 24.dp, bottom = 24.dp))) {
         // Im Seitenfenster bleiben alle Richtungen im Fenster (Zurück-Taste führt eine Ebene hoch)
         Column(Modifier.fillMaxSize().onFocusChanged { inside = it.hasFocus }
-            .onPreviewKeyEvent { e -> embedded && panelArrows(e, inside, back) }
+            .onKeyEvent { e -> embedded && panelArrows(e, inside, back) }
             .then(if (embedded) Modifier.trapFocus() else Modifier.clip(RoundedCornerShape(20.dp))
             .frosted(RoundedCornerShape(24.dp)).trapFocus().padding(18.dp))) {
             // Schmal wie die anderen Fenster: Kopf, Auslastung und Wiedergaben untereinander, alles scrollt mit

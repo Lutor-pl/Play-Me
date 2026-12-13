@@ -41,17 +41,13 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.SettingsEthernet
 import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material.icons.filled.WifiOff
 import androidx.compose.material.icons.outlined.AcUnit
 import androidx.compose.material.icons.outlined.Air
 import androidx.compose.material.icons.outlined.Cloud
-import androidx.compose.material.icons.outlined.VideoLibrary
 import androidx.compose.material.icons.outlined.Dehaze
-import androidx.compose.material.icons.automirrored.outlined.Input
 import androidx.compose.material.icons.outlined.Mic
-import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Thunderstorm
 import androidx.compose.material.icons.outlined.WaterDrop
 import androidx.compose.material.icons.outlined.WbCloudy
@@ -81,7 +77,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.scale
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -360,7 +355,11 @@ private fun Clock(showDate: Boolean, showTime: Boolean) {
     val timeFormat = remember { android.text.format.DateFormat.getTimeFormat(context) }
     val dayFormat = remember(I18n.lang) { SimpleDateFormat("EEEE d", I18n.locale) }
     val now by produceState(Date()) {
-        while (true) { value = Date(); delay(1000L - System.currentTimeMillis() % 1000L + 5L) }
+        // Angezeigt werden nur Minuten: jede Sekunde prüfen (auch nach dem Standby gleich richtig), neu zeichnen nur beim Minutenwechsel
+        while (true) {
+            val d = Date(); if (d.time / 60_000L != value.time / 60_000L) value = d
+            delay(1000L - System.currentTimeMillis() % 1000L + 5L)
+        }
     }
     val text = listOfNotNull(if (showDate) dayFormat.format(now) else null, if (showTime) timeFormat.format(now) else null).joinToString("   ")
     Text(text, fontSize = 15.sp, fontWeight = FontWeight.Medium, color = PlexSoftWhite.copy(alpha = 0.85f), letterSpacing = 0.3.sp, style = TextStyle(shadow = PlexShadow))
@@ -837,9 +836,8 @@ private fun DockTile(onClick: () -> Unit, modifier: Modifier = Modifier, onLong:
     }
 }
 
-/** Symbol und Name der Glas-Kacheln für Plex Player und Play Me. */
+/** Symbol der Glas-Kacheln für Plex Player und Play Me. */
 fun playerGlyph(pkg: String) = if (pkg == PLEX_PLAYER_PKG) MediaGlyph.PlexPlayer else MediaGlyph.PlayFolder
-fun playerLabel(pkg: String) = if (pkg == PLEX_PLAYER_PKG) "Amoenus Kino" else "Play Me"
 
 /** Hintergrund der Kacheln Plex Player und Play Me – wie die HBO-Max-Kachel (am TV gemessen):
  *  ovaler Verlauf über die ganze Kachel, in der Mitte deutlich heller, außen fast schwarz. */

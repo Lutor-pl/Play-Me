@@ -144,8 +144,8 @@ class FilesMockupTest {
             Label("Quellen")
             Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                 Source(Icons.Outlined.Usb, "SanDisk 128 GB", "USB · 87 GB frei")
-                Source(Icons.Outlined.Dns, "Unraid · Filme", "\\\\192.168.1.10\\Filme")
-                Source(Icons.Outlined.Dns, "Unraid · Serien", "\\\\192.168.1.10\\Serien")
+                Source(Icons.Outlined.Dns, "Unraid · Filme", "\\\\192.168.1.20\\Filme")
+                Source(Icons.Outlined.Dns, "Unraid · Serien", "\\\\192.168.1.20\\Serien")
                 Source(Icons.Outlined.Add, "Freigabe hinzufügen", "SMB · NFS · WebDAV", accent = true)
             }
             Spacer(Modifier.weight(1f))
@@ -233,8 +233,8 @@ class FilesMockupTest {
                 Text("Freigabe hinzufügen", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Color.White)
                 Text("Im Netzwerk gefunden", fontSize = 11.sp, color = Color.White.copy(alpha = 0.7f), modifier = Modifier.padding(top = 10.dp, bottom = 6.dp))
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    ListRow(Icons.Outlined.Dns, "UNRAID", "192.168.1.10 · SMB", focused = true)
-                    ListRow(Icons.Outlined.Dns, "BACKUP", "192.168.1.11 · SMB")
+                    ListRow(Icons.Outlined.Dns, "UNRAID", "192.168.1.20 · SMB", focused = true)
+                    ListRow(Icons.Outlined.Dns, "BACKUP", "192.168.1.21 · SMB")
                     ListRow(Icons.Outlined.Computer, "MACBOOK-AIR", "SMB")
                     ListRow(Icons.Outlined.Edit, "Adresse von Hand eingeben …", "", dim = true)
                 }

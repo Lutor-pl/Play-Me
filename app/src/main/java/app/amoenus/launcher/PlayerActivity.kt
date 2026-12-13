@@ -13,44 +13,38 @@ import androidx.activity.compose.setContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.border
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.focusGroup
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.AspectRatio
-import androidx.compose.material.icons.outlined.Audiotrack
-import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.WarningAmber
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.material.icons.outlined.Download
-import androidx.compose.material.icons.outlined.ClosedCaption
-import androidx.compose.material.icons.outlined.Forward30
 import androidx.compose.material.icons.outlined.HighQuality
 import androidx.compose.material.icons.outlined.Pause
 import androidx.compose.material.icons.outlined.PlayArrow
-import androidx.compose.material.icons.outlined.Replay10
 import androidx.compose.material.icons.outlined.RestartAlt
 import androidx.compose.material.icons.outlined.SkipNext
-import androidx.compose.material.icons.outlined.Tune
-import androidx.compose.material.icons.outlined.PlayCircle
-import androidx.compose.material.icons.outlined.ViewList
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -119,7 +113,9 @@ class PlayerActivity : ComponentActivity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         val key = intent.getStringExtra(EXTRA_KEY) ?: return finish()
         val start = intent.getLongExtra(EXTRA_START, -1)
-        setContent { PlayerScreen(key, start) }
+        // Fenster im Player immer dunkles Graphit: die Mattglas-Aufnahme stammt von der Mediatheken-Seite und passt nicht
+        // zum laufenden Film (helle Serienbilder machen die Schrift unlesbar)
+        setContent { FigtreeText { PlayerScreen(key, start) } }
         // Erst nach setContent: vorher gibt es noch kein Fenster-Layout
         runCatching { hideSystemBars() }
     }
@@ -161,10 +157,10 @@ class PlayerActivity : ComponentActivity() {
     // ------------------------------------------------------------------------------------------
 
     /** Hält Engine, Stream-Art, Bildformat und Fortschritt einer Wiedergabe zusammen. */
-    inner class PlaybackSession(val info: PlexPlayback, var engine: VideoEngine, engineName: String, val reason: String) {
+    inner class PlaybackSession(val info: PlexPlayback, var engine: VideoEngine, engineName: String, val reason: String, viaServer: Boolean = false) {
         var engineName by mutableStateOf(engineName)
         /** 0 = Original (Direct Play), sonst kbit/s des umgewandelten Streams. */
-        var kbps by mutableIntStateOf(if (info.local) 0 else initialQuality())
+        var kbps by mutableIntStateOf(if (info.local) 0 else if (viaServer) PlayerSettings.SERVER_KBPS else initialQuality())
         var transcodeSession: String? = null
         /** Beim umgewandelten Stream beginnt die Zeit des Players bei diesem Versatz. */
         var baseMs = 0L
@@ -175,12 +171,35 @@ class PlayerActivity : ComponentActivity() {
         var zoom by mutableFloatStateOf(1f)
         var zoomX by mutableFloatStateOf(1f)
         var zoomY by mutableFloatStateOf(1f)
+        /** Bildformat und Bild gelten für die ganze Serie (Plex) bzw. den Ordner (Play Me). */
+        val memKey = PlayerSettings.memoryKey(info)
+        var picture by mutableStateOf(PictureAdjust())
+        var audioDelay by mutableIntStateOf(0)
         /** Wann zuletzt geladen/gesprungen wurde – Puffern direkt danach zählt nicht als Stocken. */
         var settleAt = System.currentTimeMillis()
 
         init {
-            val t = PlayerSettings.titleFit(this@PlayerActivity, info.titleKey)
+            val t = PlayerSettings.titleFit(this@PlayerActivity, memKey)
             fit = t.fit; zoom = t.zoom; zoomX = t.zoomX; zoomY = t.zoomY
+            picture = PlayerSettings.titlePicture(this@PlayerActivity, memKey)
+            audioDelay = PlayerSettings.titleAudioDelay(this@PlayerActivity, memKey)
+            applyPicture()
+        }
+
+        /** Bild an den Player geben (auch nach einem Player-Wechsel). */
+        fun applyPicture() {
+            if (engine.supportsPicture) engine.setPicture(picture)
+            if (engine.supportsAudioDelay) engine.setAudioDelay(audioDelay)
+        }
+        fun changeAudioDelay(ms: Int) {
+            audioDelay = ms
+            if (engine.supportsAudioDelay) engine.setAudioDelay(ms)
+            PlayerSettings.setTitleAudioDelay(this@PlayerActivity, memKey, ms)
+        }
+        fun changePicture(p: PictureAdjust) {
+            picture = p
+            applyPicture()
+            PlayerSettings.setTitlePicture(this@PlayerActivity, memKey, p)
         }
 
         fun position(): Long = baseMs + engine.positionMs
@@ -209,7 +228,7 @@ class PlayerActivity : ComponentActivity() {
 
         fun applyFit() {
             frame?.let { it.fit = fit; it.zoom = zoom; it.zoomX = zoomX; it.zoomY = zoomY }
-            PlayerSettings.setTitleFit(this@PlayerActivity, info.titleKey, fit, zoom, zoomX, zoomY)
+            PlayerSettings.setTitleFit(this@PlayerActivity, memKey, fit, zoom, zoomX, zoomY)
         }
 
         fun report(state: String) {
@@ -253,11 +272,24 @@ class PlayerActivity : ComponentActivity() {
         return if (!PlayerSettings.directPlay(this)) 20000 else 0
     }
 
-    private fun createEngine(name: String, hwVideo: Boolean = true): Pair<VideoEngine, String> {
+    private fun createEngine(name: String, hwVideo: Boolean = true, xvid: Boolean = false, avi: Boolean = false,
+                             mode: String = PlayerSettings.XVID_MEDIA3): Pair<VideoEngine, String> {
         if (name == PlayerSettings.ENGINE_MPV && PlayerSettings.mpvSupported) {
-            runCatching { return MpvEngine(this, PlayerSettings.passthrough(this), hwVideo) to PlayerSettings.ENGINE_MPV }
+            runCatching { return MpvEngine(this, PlayerSettings.passthrough(this), hwVideo, xvid) to PlayerSettings.ENGINE_MPV }
         }
-        return Media3Engine(this, PlayerSettings.audioOutput(this)) to PlayerSettings.ENGINE_MEDIA3
+        // Eigener AVI-Leser (Farbraum, ggf. Zeitkorrektur) nur bei Xvid/AVI und nicht bei „ohne Korrektur“
+        val own = xvid && avi && mode != PlayerSettings.XVID_MEDIA3_RAW
+        // Umsortieren der Zeiten nur noch bei „fester Takt“: bei „wie Plex“ verzögerte es das Bild um ~0,4 s (Ton asynchron)
+        val reorder = own && mode == PlayerSettings.XVID_MEDIA3_CLOCK
+        // Takt, Reparatur und Software-Decoder gelten für jedes Bildmaterial
+        val clock = mode == PlayerSettings.XVID_MEDIA3_CLOCK
+        val repair = mode == PlayerSettings.XVID_MEDIA3 || mode == PlayerSettings.XVID_MEDIA3_CHIP || mode == PlayerSettings.XVID_MEDIA3_SOFT
+        val soft = mode == PlayerSettings.XVID_MEDIA3_SOFT
+        val match = mode == PlayerSettings.XVID_MEDIA3_MATCH
+        return Media3Engine(this, PlayerSettings.audioOutput(this), own, csd = false, clock = clock, logVideo = true, repair = repair,
+            reorder = reorder, preferSoftware = soft, match = match,
+            // „Chip mit Android-Player“: nur der Chip, kein Ausweichen auf den Software-Decoder
+            decoderFallback = mode != PlayerSettings.XVID_MEDIA3_CHIP) to PlayerSettings.ENGINE_MEDIA3
     }
 
     // ------------------------------------------------------------------------------------------ Oberfläche
@@ -268,9 +300,10 @@ class PlayerActivity : ComponentActivity() {
         var s by session
         /** Gerade gespielte Folge bzw. Film und Startposition (wechselt bei „Nächste Folge“). */
         var request by remember { mutableStateOf(firstKey to firstStart) }
+        var loadNonce by remember { mutableIntStateOf(0) }
         var viewKey by remember { mutableIntStateOf(0) }
 
-        LaunchedEffect(request) {
+        LaunchedEffect(request, loadNonce) {
             val (key, start) = request
             loadError = null
             val url = intent.getStringExtra(EXTRA_URL)
@@ -278,8 +311,11 @@ class PlayerActivity : ComponentActivity() {
                 LocalProgress.position(this@PlayerActivity, key), intent.getStringExtra(EXTRA_SUB)) else plex.playback(key)
             if (info == null) { loadError = tr("Der Plex-Server antwortet nicht."); return@LaunchedEffect }
             val choice = EngineChooser.choose(this@PlayerActivity, info)
-            val (engine, name) = createEngine(choice.engine, choice.hwVideo)
-            val ps = PlaybackSession(info, engine, name, choice.reason)
+            val (engine, name) = createEngine(choice.engine, choice.hwVideo, EngineChooser.softwareVideo(info), EngineChooser.isAvi(info),
+                PlayerSettings.decoderFor(this@PlayerActivity, info))
+            TestLog.i { "Wiedergabe: ${info.item.title} | Container=${info.container} Video=${info.videoCodec} Ton=${info.audioCodec} " +
+                "| Player=$name (${choice.reason}) Decoder=${PlayerSettings.decoderFor(this@PlayerActivity, info)} Chip=${choice.hwVideo}" }
+            val ps = PlaybackSession(info, engine, name, choice.reason, choice.viaServer)
             s = ps
             viewKey++
             val resume = info.viewOffset.takeIf { info.duration == 0L || it < info.duration - 30_000 } ?: 0L
@@ -301,8 +337,10 @@ class PlayerActivity : ComponentActivity() {
                         switchEngine = { name ->
                             val pos = cur.position()
                             cur.engine.release()
-                            val (e, n) = createEngine(name, EngineChooser.videoInHardware(cur.info))
+                            val (e, n) = createEngine(name, EngineChooser.mpvHwVideo(this@PlayerActivity, cur.info), EngineChooser.softwareVideo(cur.info), EngineChooser.isAvi(cur.info),
+                                PlayerSettings.decoderFor(this@PlayerActivity, cur.info))
                             cur.engine = e; cur.engineName = n
+                            cur.applyPicture()
                             viewKey++
                             cur.startAt(pos)
                         },
@@ -310,6 +348,15 @@ class PlayerActivity : ComponentActivity() {
                             cur.finish(this@PlayerActivity)
                             s = null
                             request = next to 0L
+                        },
+                        reload = {
+                            // Neu starten an derselben Stelle (Player und Stream werden neu gewählt)
+                            val pos = cur.position()
+                            val key = request.first
+                            cur.finish(this@PlayerActivity)
+                            s = null
+                            // Zähler: auch bei gleicher Position neu laden (vorher hing der Ladekreis nach einem Fehler)
+                            request = key to pos; loadNonce++
                         },
                         exit = { leave() })
                 }
@@ -320,10 +367,12 @@ class PlayerActivity : ComponentActivity() {
         }
     }
 
-    private enum class Menu { None, Audio, Subtitles, Quality, Format, Engine }
+    private enum class Menu { None, Settings, Audio, Subtitles, Quality, Format, Picture, Sync, Engine, DecoderInfo }
+    /** Symbol in der Leiste, über dem ein Menü aufgeht (rechte Kante bündig). */
+    private enum class Anchor { Subtitles, Audio, Settings }
 
     @Composable
-    private fun Controls(s: PlaybackSession, switchEngine: (String) -> Unit, playNext: (String) -> Unit, exit: () -> Unit) {
+    private fun Controls(s: PlaybackSession, switchEngine: (String) -> Unit, playNext: (String) -> Unit, reload: () -> Unit, exit: () -> Unit) {
         val ctx = this@PlayerActivity
         var position by remember { mutableLongStateOf(0L) }
         var duration by remember { mutableLongStateOf(s.duration()) }
@@ -332,6 +381,18 @@ class PlayerActivity : ComponentActivity() {
         var error by remember { mutableStateOf<String?>(null) }
         var osd by remember { mutableStateOf(true) }
         var menu by remember { mutableStateOf(Menu.None) }
+        /** Darunterliegende Ebenen (rutschen nach hinten), oberste = [menu]. */
+        val menuBack = remember { androidx.compose.runtime.mutableStateListOf<Menu>() }
+        var anchor by remember { mutableStateOf(Anchor.Settings) }
+        /** Rechte Kante und Oberkante jedes Leisten-Symbols (Pixel im Fenster) – daran richten sich die Fenster aus. */
+        val anchorPos = remember { androidx.compose.runtime.mutableStateMapOf<Anchor, androidx.compose.ui.geometry.Offset>() }
+        fun openMenu(m: Menu, a: Anchor) { menuBack.clear(); anchor = a; menu = m }
+        fun openSub(m: Menu) { menuBack.add(menu); menu = m }
+        fun closeSub() { if (menuBack.isNotEmpty()) menu = menuBack.removeAt(menuBack.lastIndex) else menu = Menu.None }
+        /** Play/Pause-Zeichen in der Bildmitte (2 s). */
+        var playFlash by remember { mutableStateOf<Boolean?>(null) }
+        var playFlashStamp by remember { mutableLongStateOf(0L) }
+        var menuRoot by remember { mutableStateOf(androidx.compose.ui.unit.IntSize.Zero) }
         var touched by remember { mutableLongStateOf(System.currentTimeMillis()) }
         var seekTarget by remember { mutableStateOf<Long?>(null) }
         var seekStamp by remember { mutableLongStateOf(0L) }
@@ -369,13 +430,19 @@ class PlayerActivity : ComponentActivity() {
                 }
             }
         }
-        val chapters = if (localId != null) localChapters else s.info.chapters
+        // Ohne eigene Kapitel: wie bei Play Me in 10 gleich lange Abschnitte teilen (ohne Vorschaubilder)
+        val evenChapters = remember(duration) {
+            if (duration <= 0) emptyList() else List(10) { i -> PlexChapter(i, null, duration * i / 10, duration * (i + 1) / 10, null) }
+        }
+        val chapters = if (localId != null) localChapters else s.info.chapters.takeIf { it.size > 1 } ?: evenChapters
         // Bandbreite: was gerade vom Server ankommt (1× pro Sekunde)
         val bwHistory = remember { androidx.compose.runtime.mutableStateListOf<Float>() }
         var bwNow by remember { mutableStateOf<Long?>(null) }
         var bwStream by remember { mutableStateOf<Long?>(null) }
         var bwBuffer by remember { mutableStateOf<Float?>(null) }
-        var bwOpen by remember { mutableStateOf(false) }
+        var bwOpen by remember { mutableStateOf(PlayerSettings.bandwidthOpen(ctx)) }
+        var autoplay by remember { mutableStateOf(PlayerSettings.autoplay(ctx)) }
+        var testOverlay by remember { mutableStateOf(PlayerSettings.testOverlay(ctx)) }
         val bwLocal = remember { plex.serverIsLocal }
         // Das Datenfluss-Fenster bleibt stehen, auch wenn die Leiste verschwindet – nur die Kachel schließt es wieder
         LaunchedEffect(s) {
@@ -407,9 +474,10 @@ class PlayerActivity : ComponentActivity() {
         var introSkipped by remember { mutableStateOf(false) }
         val intro = s.info.markers.firstOrNull { it.type == "intro" }?.takeIf { introMode != "off" }
         val credits = s.info.markers.firstOrNull { it.type == "credits" }
-        val inIntro = introMode == "button" && intro != null && position >= intro.startMs && position < intro.endMs - 1500
-        val showNext = next != null && !nextDismissed && duration > 0 &&
-            (position >= (credits?.startMs ?: Long.MAX_VALUE) || duration - position <= 30_000)
+        // Abgeleitet: die Zeit (4× pro Sekunde) lässt so nicht jedes Mal den ganzen Bildschirm neu aufbauen
+        val inIntro by remember(s, introMode) { derivedStateOf { introMode == "button" && intro != null && position >= intro.startMs && position < intro.endMs - 1500 } }
+        val showNext by remember(s) { derivedStateOf { next != null && !nextDismissed && duration > 0 &&
+            (position >= (credits?.startMs ?: Long.MAX_VALUE) || duration - position <= 30_000) } }
 
         fun touch() { touched = System.currentTimeMillis() }
         fun seekBy(delta: Long) {
@@ -419,6 +487,7 @@ class PlayerActivity : ComponentActivity() {
         }
         fun togglePlay() {
             if (playing) { s.engine.pause(); playing = false; s.report("paused") } else { s.engine.play(); playing = true; s.report("playing") }
+            playFlash = playing; playFlashStamp = System.currentTimeMillis()
             touch()
         }
         fun changeQuality(q: Int) {
@@ -442,9 +511,21 @@ class PlayerActivity : ComponentActivity() {
             var stuckSince = 0L
             var lastPosSeen = -1L
             var audioFixed = false
+            var loggedRun: Boolean? = null
+            var loggedBuf = false
+            var stuckLogged = false
             while (true) {
                 val e = s.engine
                 position = s.position(); duration = s.duration()
+                // Zustandswechsel und stehende Zeit ins Protokoll (ausführlich nur in Testversionen)
+                e.responding
+                if (e.isPlaying != loggedRun) { loggedRun = e.isPlaying; TestLog.i { "Zustand: ${if (e.isPlaying) "läuft" else "steht"} bei ${position / 1000.0}s (${s.engineName})" } }
+                if (e.isBuffering != loggedBuf) { loggedBuf = e.isBuffering; TestLog.i { "Zustand: ${if (loggedBuf) "puffert" else "Puffer voll"} bei ${position / 1000.0}s" } }
+                if (playing && position == lastPosSeen && seekTarget == null) {
+                    if (!stuckLogged && stuckSince > 0 && System.currentTimeMillis() - stuckSince > 3000) {
+                        stuckLogged = true; TestLog.e("Zeit steht seit 3 s bei ${position / 1000.0}s, obwohl abgespielt wird (Menü=$menu, Puffern=${e.isBuffering})")
+                    }
+                } else if (stuckLogged && position != lastPosSeen) { stuckLogged = false; TestLog.i { "Zeit läuft wieder ab ${position / 1000.0}s" } }
                 // Wächter: Wiedergabe soll laufen, aber die Zeit steht (meist hängender Ton) → mpv-Ton zurücksetzen
                 val shouldRun = playing && seekTarget == null && menu == Menu.None
                 if (shouldRun && position == lastPosSeen && System.currentTimeMillis() - s.settleAt > 4000) {
@@ -454,7 +535,8 @@ class PlayerActivity : ComponentActivity() {
                         (e as? MpvEngine)?.audioFallback()
                         s.settleAt = System.currentTimeMillis()
                     }
-                } else stuckSince = 0L
+                } else if (!(playing && position == lastPosSeen && seekTarget == null)) stuckSince = 0L
+                if (playing && position == lastPosSeen && seekTarget == null && stuckSince == 0L) stuckSince = System.currentTimeMillis()
                 lastPosSeen = position
                 val wasBuffering = buffering
                 buffering = e.isBuffering
@@ -469,7 +551,10 @@ class PlayerActivity : ComponentActivity() {
                         tracksApplied = true
                         s.info.media.audio.firstOrNull { it.selected }?.let { want ->
                             val l = normLang(want.languageCode)
-                            audio.firstOrNull { it.lang == l }?.takeIf { !it.selected }?.let { e.select(TrackKind.Audio, it.id) }
+                            // Nur Spuren, die das Gerät abspielen kann (Fury Road: Deutsch TrueHD nein, Deutsch Dolby Digital ja)
+                            val cur = audio.firstOrNull { it.selected }
+                            if (!(cur != null && cur.lang == l && cur.supported))
+                                audio.firstOrNull { it.lang == l && it.supported }?.takeIf { !it.selected }?.let { e.select(TrackKind.Audio, it.id) }
                         }
                         s.info.media.subtitles.firstOrNull { it.selected }?.let { want ->
                             val l = normLang(want.languageCode)
@@ -486,18 +571,27 @@ class PlayerActivity : ComponentActivity() {
                     val orig = s.info.media.bitrate ?: 0
                     suggestQuality = when { orig > 30000 -> 20000; orig > 14000 -> 12000; orig > 9000 -> 8000; else -> 4000 }
                 }
-                // Android-Player scheitert am Format → mpv übernimmt an derselben Stelle
-                if (error != null && s.engineName == PlayerSettings.ENGINE_MEDIA3 && PlayerSettings.mpvSupported && !autoSwitched) {
-                    autoSwitched = true; error = null; tracksApplied = false; switchEngine(PlayerSettings.ENGINE_MPV)
+                // Android-Player scheitert und der Decoder war automatisch gewählt → „Chip mit mpv“ übernimmt an derselben Stelle
+                // (nur für diese Wiedergabe; eine eigene Wahl bleibt unangetastet und zeigt den Fehler)
+                if (error != null && !autoSwitched) {
+                    autoSwitched = true
+                    val key = PlayerSettings.decoderKey(s.info)
+                    val auto = PlayerSettings.titleDecoder(ctx, key) == null && PlayerSettings.sessionDecoder[key] == null &&
+                        PlayerSettings.xvidMode(ctx) == PlayerSettings.XVID_AUTO
+                    TestLog.e("Player-Fehler (${s.engineName}): $error" + if (auto && s.engineName == PlayerSettings.ENGINE_MEDIA3) " – Wechsel zu Chip mit mpv" else "")
+                    if (auto && s.engineName == PlayerSettings.ENGINE_MEDIA3 && PlayerSettings.mpvSupported) {
+                        PlayerSettings.sessionDecoder[key] = PlayerSettings.XVID_CHIP
+                        error = null; tracksApplied = false; reload()
+                    }
                 }
                 // Vorspann automatisch überspringen (einmal pro Folge; zurückspulen in den Vorspann bleibt möglich)
                 if (introMode == "auto" && !introSkipped && intro != null && position >= intro.startMs && position < intro.endMs - 1500) {
                     introSkipped = true; s.seek(intro.endMs)
                 }
-                // Nächste Folge rechtzeitig nachladen
-                if (!nextLoaded && s.info.item.isEpisode && duration > 0 && duration - position < 120_000) {
+                // Nächste Folge gleich zu Beginn laden: das Symbol „Nächste Folge“ steht dann die ganze Folge über in der Leiste
+                if (!nextLoaded && s.info.item.isEpisode) {
                     nextLoaded = true
-                    next = plex.nextEpisode(s.info)
+                    launch { next = plex.nextEpisode(s.info) }  // nebenher, die Zeitanzeige läuft weiter
                 }
                 if (e.isEnded) {
                     val n = next
@@ -505,12 +599,21 @@ class PlayerActivity : ComponentActivity() {
                     s.finish(ctx); exit(); return@LaunchedEffect
                 }
                 if (++tick % 40 == 0 && e.isPlaying) s.report("playing") // alle 10 s
+                // Testversion: Speicher alle 5 s (App und ganzes Gerät)
+                if (TestLog.VERBOSE && tick % 20 == 0) TestLog.i {
+                    val mi = android.app.ActivityManager.MemoryInfo().also { (ctx.getSystemService(android.content.Context.ACTIVITY_SERVICE) as android.app.ActivityManager).getMemoryInfo(it) }
+                    "Speicher: App ${android.os.Debug.getPss() / 1024} MB, Gerät frei ${mi.availMem / 1048576} MB von ${mi.totalMem / 1048576} MB" +
+                        (if (mi.lowMemory) " – KNAPP" else "") + " bei ${position / 1000}s (${s.engineName})"
+                }
                 delay(250)
             }
         }
+        LaunchedEffect(menu) { TestLog.i { "Menü: ${menu.name}" }; if (menu == Menu.None) menuBack.clear() }
+        LaunchedEffect(playFlashStamp) { if (playFlashStamp == 0L) return@LaunchedEffect; delay(1000); playFlash = null }
         // Countdown „Nächste Folge“
         LaunchedEffect(showNext) {
             if (!showNext) { countdown = 10; return@LaunchedEffect }
+            if (!autoplay) return@LaunchedEffect
             while (countdown > 0) { delay(1000); if (playing) countdown-- }
             next?.ratingKey?.let { playNext(it) }
         }
@@ -555,7 +658,7 @@ class PlayerActivity : ComponentActivity() {
                         Key.MediaNext -> { next?.ratingKey?.let { playNext(it) }; true }
                         Key.Back -> {
                             when {
-                                menu != Menu.None -> menu = Menu.None
+                                menu != Menu.None -> closeSub()
                                 suggestQuality != null -> { suggestQuality = null; suggestionDeclined = true }
                                 showNext && !osd -> nextDismissed = true
                                 osd -> osd = false
@@ -576,65 +679,61 @@ class PlayerActivity : ComponentActivity() {
                 }
         ) {
             if (buffering && seekTarget == null) MediaSpinner(Modifier.align(Alignment.Center), 56.dp)
+            if (testOverlay) TestOverlay(s, Modifier.align(Alignment.TopStart).padding(start = 40.dp, top = 32.dp))
 
-            // Datenfluss-Fenster: über der Leiste, solange sie sichtbar ist, sonst unten rechts in der Ecke
+            // Datenfluss-Fenster (Einstellungen → Datenfluss): unten links, halb durchsichtig – bleibt, bis man es abschaltet
             if (bwOpen) Box(Modifier.fillMaxSize()) {
                 BandwidthPanel(bwHistory, bwNow, bwStream, bwBuffer, bwLocal || s.info.local, s.transcodeSession != null,
-                    Modifier.align(Alignment.BottomEnd).padding(end = 48.dp, bottom = if (!osd) 28.dp else if (chaptersOpen) 210.dp else 150.dp),
+                    Modifier.align(Alignment.BottomStart).padding(start = 48.dp, bottom = if (!osd) 28.dp else if (chaptersOpen) 230.dp else 170.dp),
                     // Play Me spielt eigene Dateien ab, ohne Server
                     title = if (s.info.local) tr("Datenfluss") else tr("Datenfluss vom Server"))
             }
             AnimatedVisibility(osd || seekTarget != null, enter = fadeIn(), exit = fadeOut()) {
                 Box(Modifier.fillMaxSize()) {
+                    // Weiche Abschattung von unten (ab etwa drei Vierteln der Höhe), damit Leiste und Symbole auch auf hellem Bild lesbar sind
+                    Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().fillMaxHeight(0.75f)
+                        .background(Brush.verticalGradient(0f to Color.Transparent, 0.4f to Color.Black.copy(alpha = 0.25f), 1f to Color.Black.copy(alpha = 0.8f))))
                     TopBar(s, position, duration, Modifier.align(Alignment.TopCenter))
-                    Box(
+                    Column(
                         Modifier.align(Alignment.BottomCenter).fillMaxWidth()
-                            .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.6f))))
-                            .padding(start = 48.dp, end = 48.dp, top = 40.dp, bottom = 18.dp)
-                    ) {
-                        // Gleiches Rauchglas wie das Datenfluss-Fenster – der Film scheint durch
-                        Column(Modifier.fillMaxWidth().smokyGlass(RoundedCornerShape(24.dp))
                             .focusProperties { canFocus = menu == Menu.None && suggestQuality == null }.focusGroup()
-                            .padding(horizontal = 18.dp, vertical = 10.dp)) {
-                            ProgressLine(seekTarget ?: position, duration, seekTarget != null, intro, credits, onSeek = { seekBy(it) })
-                            Spacer(Modifier.height(6.dp))
-                            Row(Modifier.fillMaxWidth().onPreviewKeyEvent { ev ->
-                                // ▼ unter den Knöpfen: Kapitel-Kacheln einblenden
-                                if (ev.type == KeyEventType.KeyDown && ev.key == Key.DirectionDown && !chaptersOpen) {
-                                    android.util.Log.i("AmoenusPlayer", "Kapitel: ${chapters.size}")
-                                    if (chapters.size > 1) { chaptersOpen = true; touch(); true }
-                                    else {
-                                        // Ohne Kapitel sagen, warum nichts kommt
-                                        android.widget.Toast.makeText(this@PlayerActivity, tr("Dieser Titel hat keine Kapitel."), android.widget.Toast.LENGTH_SHORT).show()
-                                        touch(); true
-                                    }
-                                } else false
-                            }, verticalAlignment = Alignment.CenterVertically) {
-                                Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    GlassChip(tr("Von vorne"), { s.seek(0); touch() }, icon = Icons.Outlined.RestartAlt, height = 30.dp, fontSize = 12f)
-                                    GlassChip(tr("Bildformat"), { menu = Menu.Format }, icon = Icons.Outlined.AspectRatio, height = 30.dp, fontSize = 12f)
-                                }
-                                Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    GlassChip(null, { seekBy(-10_000) }, icon = Icons.Outlined.Replay10, height = 36.dp)
-                                    GlassChip(null, { togglePlay() }, icon = if (playing) Icons.Outlined.Pause else Icons.Outlined.PlayArrow,
-                                        height = 46.dp, modifier = Modifier.focusRequester(playFocus))
-                                    GlassChip(null, { seekBy(30_000) }, icon = Icons.Outlined.Forward30, height = 36.dp)
-                                    if (next != null) GlassChip(null, { next?.ratingKey?.let(playNext) }, icon = Icons.Outlined.SkipNext, height = 36.dp)
-                                }
-                                Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
-                                    BandwidthChip(bwNow, bwHistory) { bwOpen = !bwOpen; touch() }
-                                    GlassChip(null, { menu = Menu.Audio }, icon = Icons.Outlined.Audiotrack, height = 30.dp)
-                                    GlassChip(null, { menu = Menu.Subtitles }, icon = Icons.Outlined.ClosedCaption, height = 30.dp)
-                                    // Qualität (Umwandeln) gibt es nur beim Plex-Server, nicht bei Dateien
-                                    if (!s.info.local) GlassChip(null, { menu = Menu.Quality }, icon = Icons.Outlined.HighQuality, height = 30.dp)
-                                    GlassChip(null, { menu = Menu.Engine }, icon = Icons.Outlined.PlayCircle, height = 30.dp)
-                                }
+                            .padding(start = 48.dp, end = 48.dp, top = 40.dp, bottom = 22.dp)
+                    ) {
+                        // Symbole rechts über dem Fortschritt (wie Plex); Play/Pause liegt auf OK bzw. der Fernbedienung
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End), verticalAlignment = Alignment.CenterVertically) {
+                            fun Modifier.anchorAt(a: Anchor) = onGloballyPositioned { c ->
+                                val r = c.boundsInRoot(); anchorPos[a] = androidx.compose.ui.geometry.Offset(r.right, r.top)
                             }
-                            if (chaptersOpen && chapters.size > 1) Chapters(chapters, position, if (localId != null) LocalImages else images,
-                                onPick = { s.seek(it.startMs); touch() }, onActivity = { touch() },
-                                onClose = { chaptersOpen = false; runCatching { playFocus.requestFocus() } })
+                            // Zum Anfang · nächste Folge (nur bei Serien, wenn es eine gibt)
+                            BarIcon(MediaGlyph.SkipBack, { s.seek(0); touch() })
+                            if (next != null) BarIcon(MediaGlyph.SkipNext, { next?.ratingKey?.let(playNext) })
+                            BarIcon(MediaGlyph.Subtitles, { openMenu(Menu.Subtitles, Anchor.Subtitles) }, Modifier.anchorAt(Anchor.Subtitles),
+                                highlight = menu != Menu.None && anchor == Anchor.Subtitles)
+                            BarIcon(MediaGlyph.Audio, { openMenu(Menu.Audio, Anchor.Audio) }, Modifier.anchorAt(Anchor.Audio),
+                                highlight = menu != Menu.None && anchor == Anchor.Audio)
+                            BarIcon(MediaGlyph.Gear, { openMenu(Menu.Settings, Anchor.Settings) }, Modifier.anchorAt(Anchor.Settings),
+                                highlight = menu != Menu.None && menu != Menu.DecoderInfo && anchor == Anchor.Settings)
                         }
+                        Spacer(Modifier.height(10.dp))
+                        ProgressLine(seekTarget ?: position, duration, seekTarget != null, intro, credits, onSeek = { seekBy(it) },
+                            onOk = { togglePlay() },
+                            onDown = {
+                                if (chapters.size > 1) { chaptersOpen = true; touch() }
+                                else android.widget.Toast.makeText(this@PlayerActivity, tr("Dieser Titel hat keine Kapitel."), android.widget.Toast.LENGTH_SHORT).show()
+                            },
+                            modifier = Modifier.focusRequester(playFocus))
+                        if (chaptersOpen && chapters.size > 1) Chapters(chapters, position, if (localId != null) LocalImages else images,
+                            onPick = { s.seek(it.startMs); touch() }, onActivity = { touch() },
+                            onClose = { chaptersOpen = false; runCatching { playFocus.requestFocus() } })
                     }
+                }
+            }
+
+            // Play/Pause kurz in der Bildmitte
+            AnimatedVisibility(playFlash != null, Modifier.align(Alignment.Center), enter = fadeIn(androidx.compose.animation.core.tween(120)), exit = fadeOut(androidx.compose.animation.core.tween(400))) {
+                // Klein und kurz (1 s): feines Pause- bzw. Play-Zeichen mit Akzent
+                Box(Modifier.size(64.dp).background(Pop.Bg, androidx.compose.foundation.shape.CircleShape), contentAlignment = Alignment.Center) {
+                    MediaIcon(if (playFlash == false) MediaGlyph.Pause else MediaGlyph.Play, Color.White, Modifier.size(28.dp))
                 }
             }
 
@@ -648,7 +747,7 @@ class PlayerActivity : ComponentActivity() {
             // „Nächste Folge“ mit Countdown
             val n = next
             if (showNext && n != null && !osd && menu == Menu.None) {
-                NextCard(n, countdown, Modifier.align(Alignment.BottomEnd).padding(end = 48.dp, bottom = 48.dp),
+                NextCard(n, if (autoplay) countdown else null, Modifier.align(Alignment.BottomEnd).padding(end = 48.dp, bottom = 48.dp),
                     focus = nextFocus, onPlay = { n.ratingKey?.let(playNext) }, onDismiss = { nextDismissed = true })
             }
 
@@ -658,88 +757,53 @@ class PlayerActivity : ComponentActivity() {
                     onAccept = { changeQuality(q) }, onDecline = { suggestQuality = null; suggestionDeclined = true })
             }
 
-            error?.let { if (!(s.engineName == PlayerSettings.ENGINE_MEDIA3 && PlayerSettings.mpvSupported)) ErrorBox(tr("Wiedergabe fehlgeschlagen") + " ($it)", exit) }
+            error?.let {
+                if (!(s.engineName == PlayerSettings.ENGINE_MEDIA3 && PlayerSettings.mpvSupported)) ErrorBox(tr("Wiedergabe fehlgeschlagen") + " ($it)", exit)
+                // Android-Player: Hinweis statt Fenster – die Leiste bleibt bedienbar (Tonspur oder Decoder wechseln)
+                else Text(if (it.startsWith("ERROR_")) tr("Wiedergabe fehlgeschlagen") + " ($it)" else it, color = Color.White, fontFamily = Figtree, fontSize = 17.sp,
+                    modifier = Modifier.align(Alignment.Center).padding(horizontal = 160.dp).background(Pop.Bg, RoundedCornerShape(20.dp)).padding(horizontal = 24.dp, vertical = 16.dp))
+            }
 
-            AnimatedVisibility(menu != Menu.None, Modifier.align(Alignment.CenterEnd),
-                enter = slideInHorizontally { it } + fadeIn(), exit = slideOutHorizontally { it } + fadeOut()) {
-                when (menu) {
-                    Menu.Audio, Menu.Subtitles -> {
-                        val kind = if (menu == Menu.Audio) TrackKind.Audio else TrackKind.Subtitle
-                        val title = if (kind == TrackKind.Audio) tr("Ton") else tr("Untertitel")
-                        if (s.kbps == 0) {
-                            val tracks = remember(menu) { s.engine.tracks(kind) }
-                            val entries = buildList {
-                                if (kind == TrackKind.Subtitle) add(Triple<String?, String, Boolean>(null, tr("Aus"), tracks.none { it.selected }))
-                                tracks.forEach { add(Triple(it.id, it.label, it.selected)) }
-                            }
-                            SideMenu(title, entries.map { it.second to it.third }) { i ->
-                                s.engine.select(kind, entries[i].first); menu = Menu.None
-                            }
-                        } else {
-                            // Umgewandelter Stream: Spur auf dem Server wählen und neu anfordern
-                            val streams = if (kind == TrackKind.Audio) s.info.media.audio else s.info.media.subtitles
-                            val entries = buildList {
-                                if (kind == TrackKind.Subtitle) add(Triple<Long?, String, Boolean>(null, tr("Aus"), streams.none { it.selected }))
-                                streams.forEach { add(Triple(it.id, it.extendedDisplayTitle ?: it.displayTitle ?: it.language ?: "?", it.selected)) }
-                            }
-                            val scope = rememberCoroutineScope()
-                            SideMenu(title, entries.map { it.second to it.third }) { i ->
-                                val id = entries[i].first
-                                val audioId = if (kind == TrackKind.Audio) id else s.info.media.audio.firstOrNull { it.selected }?.id
-                                val subId = if (kind == TrackKind.Subtitle) id else s.info.media.subtitles.firstOrNull { it.selected }?.id
+            // Menüs: über dem Symbol, rechte Kante bündig; tiefere Ebenen liegen als Kante dahinter
+            if (menu == Menu.DecoderInfo) DecoderInfo { closeSub() }
+            else if (menu != Menu.None) Box(Modifier.fillMaxSize().onGloballyPositioned { menuRoot = it.size }) {
+                val dens = androidx.compose.ui.platform.LocalDensity.current
+                val ap = anchorPos[anchor]
+                val endPad = with(dens) { if (ap != null && menuRoot.width > 0) (menuRoot.width - ap.x).coerceAtLeast(0f).toDp() else 48.dp }
+                val bottomPad = with(dens) { if (ap != null && menuRoot.height > 0) (menuRoot.height - ap.y).coerceAtLeast(0f).toDp() + 12.dp else 130.dp }
+                Column(Modifier.align(Alignment.BottomEnd).padding(end = endPad, bottom = bottomPad).width(Pop.Width),
+                    horizontalAlignment = Alignment.CenterHorizontally) {
+                    menuBack.forEachIndexed { i, _ ->
+                        val depth = menuBack.size - i
+                        Box(Modifier.width(Pop.Width - (28 * depth).dp).height(12.dp)
+                            .background(Pop.Bg.copy(alpha = (0.55f / depth).coerceAtLeast(0.25f)),
+                                RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp)))
+                    }
+                    key(menu) {
+                        MenuPage(menu, s, playing = playing, bwOpen = bwOpen, autoplay = autoplay, testOverlay = testOverlay,
+                            close = { menu = Menu.None }, back = { closeSub() }, sub = { openSub(it) },
+                            changeQuality = { changeQuality(it) },
+                            toggleBw = { bwOpen = !bwOpen; PlayerSettings.setBandwidthOpen(ctx, bwOpen); TestLog.i { "Datenfluss ${if (bwOpen) "an" else "aus"}" } },
+                            toggleAutoplay = { autoplay = !autoplay; PlayerSettings.setAutoplay(ctx, autoplay); TestLog.i { "Automatische Wiedergabe ${if (autoplay) "an" else "aus"}" } },
+                            toggleTest = { testOverlay = !testOverlay; PlayerSettings.setTestOverlay(ctx, testOverlay); TestLog.i { "Testanzeige ${if (testOverlay) "an" else "aus"}" } },
+                            pickDecoder = { mode ->
                                 menu = Menu.None
-                                scope.launch { plex.selectStreams(s.info, audioId, subId); s.startAt(s.position()) }
-                            }
-                        }
-                    }
-                    Menu.Quality -> {
-                        val orig = s.info.media.bitrate
-                        val qs = PlayerSettings.QUALITIES.filter { it == 0 || orig == null || it < orig }
-                        SideMenu(tr("Qualität"), qs.map { q ->
-                            val label = if (q == 0) PlayerSettings.qualityName(0) + (orig?.let { " · " + PlayerSettings.qualityName(it).substringBefore(" ·") } ?: "")
-                                else PlayerSettings.qualityName(q)
-                            label to (q == s.kbps)
-                        }) { i -> menu = Menu.None; changeQuality(qs[i]) }
-                    }
-                    Menu.Format -> FormatMenu(s) { menu = Menu.None }
-                    Menu.Engine -> {
-                        val auto = remember { autoChoice(s.info) }
-                        val options = buildList {
-                            add(PlayerSettings.ENGINE_AUTO to tr("Automatisch") + " · " + (if (auto == PlayerSettings.ENGINE_MPV) "mpv" else "Android"))
-                            if (PlayerSettings.mpvSupported) add(PlayerSettings.ENGINE_MPV to tr("mpv – alle Formate"))
-                            add(PlayerSettings.ENGINE_MEDIA3 to tr("Android-Player (Media3)"))
-                        }
-                        EngineMenu(options, current = s.engineName, stored = PlayerSettings.titleEngine(ctx, s.info.titleKey), remember = rememberEngine, reason = s.reason,
-                            onRemember = { on ->
-                                rememberEngine = on
-                                PlayerSettings.setTitleEngine(ctx, s.info.titleKey, if (on) s.engineName else null)
+                                val before = PlayerSettings.decoderFor(ctx, s.info)
+                                val key = PlayerSettings.decoderKey(s.info)
+                                // Merken an: gilt für den ganzen Film bzw. die ganze Serie (Play Me: den Ordner); aus: nur für diese Wiedergabe.
+                                // „Automatisch“ löscht die eigene Wahl wieder.
+                                val pick = mode.takeIf { it != PlayerSettings.XVID_AUTO }
+                                if (PlayerSettings.rememberDecoder(ctx)) { PlayerSettings.setTitleDecoder(ctx, key, pick); PlayerSettings.sessionDecoder.remove(key) }
+                                else { PlayerSettings.setTitleDecoder(ctx, key, null); if (pick == null) PlayerSettings.sessionDecoder.remove(key) else PlayerSettings.sessionDecoder[key] = pick }
+                                TestLog.i { "Decoder gewählt: $mode (${PlayerSettings.decoderSource(ctx, s.info)}) → gilt jetzt ${PlayerSettings.decoderFor(ctx, s.info)}" }
+                                PlayerSettings.setTitleEngine(ctx, s.info.titleKey, null); rememberEngine = false
+                                if (PlayerSettings.decoderFor(ctx, s.info) != before) { tracksApplied = false; reload() }
                             },
-                            onPick = { choice ->
-                                menu = Menu.None
-                                val target = if (choice == PlayerSettings.ENGINE_AUTO) {
-                                    PlayerSettings.setTitleEngine(ctx, s.info.titleKey, null); rememberEngine = false
-                                    auto
-                                } else {
-                                    if (rememberEngine) PlayerSettings.setTitleEngine(ctx, s.info.titleKey, choice)
-                                    choice
-                                }
-                                if (target != s.engineName) { tracksApplied = false; switchEngine(target) }
-                            })
+                            toggleRemember = { PlayerSettings.setRememberDecoder(ctx, !PlayerSettings.rememberDecoder(ctx)) })
                     }
-                    Menu.None -> Unit
                 }
             }
         }
-    }
-
-    /** Was „Automatisch“ für diesen Titel wählen würde (ohne gemerkte Wahl und Grundeinstellung). */
-    private fun autoChoice(info: PlexPlayback): String {
-        val stored = PlayerSettings.titleEngine(this, info.titleKey)
-        val base = PlayerSettings.engine(this)
-        PlayerSettings.setTitleEngine(this, info.titleKey, PlayerSettings.ENGINE_AUTO)
-        val r = EngineChooser.choose(this, info).engine
-        PlayerSettings.setTitleEngine(this, info.titleKey, stored)
-        return if (base == PlayerSettings.ENGINE_AUTO || base == PlayerSettings.ENGINE_PLEX) r else r
     }
 
     // ---------------------------------------------------------------- Bausteine
@@ -751,20 +815,26 @@ class PlayerActivity : ComponentActivity() {
         val fmt = remember { DateFormat.getTimeInstance(DateFormat.SHORT, I18n.locale) }
         Row(
             modifier.fillMaxWidth()
-                .background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.75f), Color.Transparent)))
-                .padding(start = 56.dp, end = 56.dp, top = 30.dp, bottom = 56.dp),
+                .background(Brush.verticalGradient(0f to Color.Black.copy(alpha = 0.6f), 0.6f to Color.Black.copy(alpha = 0.2f), 1f to Color.Transparent))
+                .padding(start = 48.dp, end = 48.dp, top = 28.dp, bottom = 70.dp),
             verticalAlignment = Alignment.Top,
         ) {
             Column(Modifier.weight(1f)) {
-                Text(item.displayTitle, color = Color.White, fontSize = 28.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                item.episodeLine?.let { Text(it, color = MediaUi.Soft, fontSize = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-                Spacer(Modifier.height(6.dp))
-                Text(techLine(s), color = Color.White.copy(alpha = 0.55f), fontSize = 12.sp)
+                Text(item.displayTitle, color = Color.White, fontFamily = Figtree, fontSize = 26.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                item.episodeLine?.let { Text(it, color = Color(0xFFCFE0EF), fontFamily = Figtree, fontSize = 16.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                Spacer(Modifier.height(8.dp))
+                // Formatangaben als kleine Kapseln (wie Plex)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    techLine(s).split("  ·  ").forEach { t ->
+                        Text(t, color = Color.White, fontFamily = Figtree, fontSize = 12.sp, fontWeight = FontWeight.Medium,
+                            modifier = Modifier.background(Pop.Bg.copy(alpha = 0.8f), RoundedCornerShape(8.dp)).padding(horizontal = 9.dp, vertical = 3.dp))
+                    }
+                }
             }
             Column(horizontalAlignment = Alignment.End) {
-                Text(fmt.format(now), color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Medium)
+                Text(fmt.format(now), color = Color.White, fontFamily = Figtree, fontSize = 22.sp, fontWeight = FontWeight.Medium)
                 if (duration > 0) Text(tr("Endet um %s").format(fmt.format(Date(now.time + (duration - position).coerceAtLeast(0)))),
-                    color = MediaUi.Soft.copy(alpha = 0.8f), fontSize = 13.sp)
+                    color = Color(0xFFCFE0EF), fontFamily = Figtree, fontSize = 14.sp)
             }
         }
     }
@@ -780,38 +850,43 @@ class PlayerActivity : ComponentActivity() {
     }
 
     @Composable
-    private fun ProgressLine(position: Long, duration: Long, seeking: Boolean, intro: PlexMarker?, credits: PlexMarker?, onSeek: (Long) -> Unit) {
+    private fun ProgressLine(position: Long, duration: Long, seeking: Boolean, intro: PlexMarker?, credits: PlexMarker?, onSeek: (Long) -> Unit,
+                             onOk: () -> Unit = {}, onDown: () -> Unit = {}, modifier: Modifier = Modifier) {
         val interaction = remember { MutableInteractionSource() }
         val focused by interaction.collectIsFocusedAsState()
         val frac = if (duration > 0) (position.toFloat() / duration).coerceIn(0f, 1f) else 0f
         Column(
-            Modifier.fillMaxWidth().focusable(interactionSource = interaction)
+            modifier.fillMaxWidth().focusable(interactionSource = interaction)
                 .onPreviewKeyEvent { ev ->
                     if (ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                     when (ev.key) {
                         Key.DirectionLeft -> { onSeek(-10_000); true }
                         Key.DirectionRight -> { onSeek(30_000); true }
+                        Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> { onOk(); true }
+                        Key.DirectionDown -> { onDown(); true }
                         else -> false
                     }
                 }
         ) {
-            Canvas(Modifier.fillMaxWidth().height(if (focused || seeking) 18.dp else 12.dp)) {
-                val h = if (focused || seeking) 6.dp.toPx() else 4.dp.toPx()
+            // Wie Plex: durchgehende Leiste, gespielter Teil gelb, runder heller Griff
+            Canvas(Modifier.fillMaxWidth().height(22.dp)) {
+                val h = if (focused || seeking) 7.dp.toPx() else 5.dp.toPx()
                 val y = size.height / 2
-                drawRoundRect(Color.White.copy(alpha = 0.25f), Offset(0f, y - h / 2), Size(size.width, h), CornerRadius(h / 2))
+                drawRoundRect(Color(0xFFAAB4BF).copy(alpha = 0.55f), Offset(0f, y - h / 2), Size(size.width, h), CornerRadius(h / 2))
                 // Vorspann und Abspann dezent markieren
                 if (duration > 0) for (mk in listOfNotNull(intro, credits)) {
                     val x0 = size.width * mk.startMs / duration; val x1 = size.width * mk.endMs.coerceAtMost(duration) / duration
-                    drawRect(Color.White.copy(alpha = 0.25f), Offset(x0, y - h / 2), Size((x1 - x0).coerceAtLeast(2f), h))
+                    drawRect(Color.White.copy(alpha = 0.3f), Offset(x0, y - h / 2), Size((x1 - x0).coerceAtLeast(2f), h))
                 }
-                drawRoundRect(MediaUi.Orange, Offset(0f, y - h / 2), Size(size.width * frac, h), CornerRadius(h / 2))
-                if (focused || seeking) drawCircle(Color.White, radius = 8.dp.toPx(), center = Offset(size.width * frac, y))
+                drawRoundRect(Pop.Gold, Offset(0f, y - h / 2), Size(size.width * frac, h), CornerRadius(h / 2))
+                val r = if (focused || seeking) 11.dp.toPx() else 8.dp.toPx()
+                drawCircle(Color(0xFF3A4048), radius = r + 2.dp.toPx(), center = Offset(size.width * frac, y))
+                drawCircle(Pop.Focus, radius = r, center = Offset(size.width * frac, y))
             }
-            Spacer(Modifier.height(2.dp))
-            Row(Modifier.fillMaxWidth()) {
-                Text(time(position), color = Color.White, fontSize = 13.sp)
+            Row(Modifier.fillMaxWidth().padding(top = 2.dp)) {
+                Text(time(position), color = Color.White, fontFamily = Figtree, fontSize = 15.sp, fontWeight = FontWeight.Medium)
                 Spacer(Modifier.weight(1f))
-                Text("-" + time((duration - position).coerceAtLeast(0)), color = MediaUi.Soft, fontSize = 13.sp)
+                Text("-" + time((duration - position).coerceAtLeast(0)), color = Color.White, fontFamily = Figtree, fontSize = 15.sp, fontWeight = FontWeight.Medium)
             }
         }
     }
@@ -869,138 +944,372 @@ class PlayerActivity : ComponentActivity() {
         return if (h > 0) "%d:%02d:%02d".format(h, m, sec) else "%d:%02d".format(m, sec)
     }
 
+    /** Erste Zeile eines Fensters bekommt den Fokus, sobald es aufgeht. */
     @Composable
-    private fun MenuPanel(content: @Composable ColumnScope.() -> Unit) {
-        // Gleiches Mattglas-Fenster wie in den Einstellungen des Launchers
-        Column(
-            Modifier.padding(28.dp).fillMaxHeight().width(Glass.PanelWidth + 40.dp)
-                .frosted(RoundedCornerShape(24.dp))
-                .trapFocus().padding(vertical = 14.dp, horizontal = 12.dp),
-            content = content,
-        )
+    private fun rememberFirst(): FocusRequester {
+        val f = remember { FocusRequester() }
+        LaunchedEffect(Unit) { delay(60); runCatching { f.requestFocus() } }
+        return f
     }
 
-    /** Auswahl am rechten Rand im Glas-Stil. */
+    private fun fitName(f: VideoFit) = when (f) {
+        VideoFit.Original -> tr("Original"); VideoFit.Fill -> tr("Füllen"); VideoFit.Stretch -> tr("Strecken")
+        VideoFit.Zoom -> tr("Zoom"); VideoFit.ZoomH -> tr("Breite"); VideoFit.ZoomV -> tr("Höhe")
+    }
+
+    /** Inhalt eines Menüfensters (eine Ebene). */
     @Composable
-    private fun SideMenu(title: String, entries: List<Pair<String, Boolean>>, onPick: (Int) -> Unit) {
-        val first = remember { FocusRequester() }
-        LaunchedEffect(Unit) { delay(50); runCatching { first.requestFocus() } }
-        MenuPanel {
-            FrostTitle(title)
-            if (entries.isEmpty()) Text(tr("Keine Spuren vorhanden"), color = MediaUi.Dim, fontSize = 15.sp, modifier = Modifier.padding(12.dp).focusRequester(first).focusable())
-            val start = entries.indexOfFirst { it.second }.coerceAtLeast(0)
-            LazyColumn(verticalArrangement = Arrangement.spacedBy(7.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 6.dp, horizontal = 2.dp)) {
-                itemsIndexed(entries) { i, (label, selected) ->
-                    MenuRow(label, selected, if (i == start) Modifier.focusRequester(first) else Modifier) { onPick(i) }
+    private fun MenuPage(menu: Menu, s: PlaybackSession, playing: Boolean, bwOpen: Boolean, autoplay: Boolean, testOverlay: Boolean,
+                         close: () -> Unit, back: () -> Unit, sub: (Menu) -> Unit, changeQuality: (Int) -> Unit,
+                         toggleBw: () -> Unit, toggleAutoplay: () -> Unit, toggleTest: () -> Unit, pickDecoder: (String) -> Unit,
+                         toggleRemember: () -> Unit) {
+        val ctx = this@PlayerActivity
+        val scope = rememberCoroutineScope()
+        val scopeNote = if (s.info.local) tr("Gilt für alle Dateien in diesem Ordner") else tr("Gilt für diesen Film bzw. die ganze Serie")
+        when (menu) {
+            Menu.Settings -> PopPanel {
+                val first = rememberFirst()
+                var firstUsed = false
+                fun f(): Modifier = if (!firstUsed) { firstUsed = true; Modifier.focusRequester(first) } else Modifier
+                if (!s.info.local) PopRow(tr("Qualität"), { sub(Menu.Quality) }, f(), subtitle = PlayerSettings.qualityName(s.kbps), chevron = true)
+                PopRow(tr("Anzeigemodus"), { sub(Menu.Format) }, f(), subtitle = fitName(s.fit), chevron = true)
+                PopRow(tr("Decoder"), { sub(Menu.Engine) }, subtitle = PlayerSettings.xvidLabel(PlayerSettings.decoderFor(ctx, s.info)) + " · " + PlayerSettings.decoderSource(ctx, s.info), chevron = true)
+                PopLine()
+                PopRow(tr("Datenfluss"), toggleBw, subtitle = tr("Fenster unten links"), checked = bwOpen, gold = bwOpen)
+                if (s.info.item.isEpisode) PopRow(tr("Automatische Wiedergabe"), toggleAutoplay,
+                    subtitle = if (autoplay) tr("Nächste Folge startet von selbst") else tr("Nächste Folge nur auf Knopfdruck"), checked = autoplay, gold = autoplay)
+            }
+            Menu.Quality -> PopPanel {
+                val first = rememberFirst()
+                PopHeader(tr("Qualität"), back)
+                val orig = s.info.media.bitrate
+                PlayerSettings.QUALITIES.filter { it == 0 || orig == null || it < orig }.forEach { q ->
+                    val label = if (q == 0) PlayerSettings.qualityName(0) + (orig?.let { " · " + PlayerSettings.qualityName(it).substringBefore(" ·") } ?: "")
+                        else PlayerSettings.qualityName(q)
+                    PopRow(label, { close(); changeQuality(q) }, if (q == s.kbps) Modifier.focusRequester(first) else Modifier, checked = q == s.kbps)
                 }
             }
+            Menu.Format -> PopPanel {
+                val first = rememberFirst()
+                PopHeader(tr("Anzeigemodus"), back)
+                PopNote(scopeNote)
+                listOf(
+                    Triple(VideoFit.Original, tr("Original"), tr("mit Balken")),
+                    Triple(VideoFit.Fill, tr("Füllen"), tr("ohne Balken, Rand abgeschnitten")),
+                    Triple(VideoFit.Stretch, tr("Strecken"), tr("ganzer Bildschirm, verzerrt")),
+                ).forEach { (fit, label, note) ->
+                    PopRow(label, { s.fit = fit; s.zoom = 1f; s.zoomX = 1f; s.zoomY = 1f; s.applyFit(); close() },
+                        if (s.fit == fit) Modifier.focusRequester(first) else Modifier, subtitle = note, checked = s.fit == fit)
+                }
+                PopLine()
+                for (mode in listOf(VideoFit.Zoom, VideoFit.ZoomH, VideoFit.ZoomV)) {
+                    val axesOn = s.fit == VideoFit.ZoomH || s.fit == VideoFit.ZoomV
+                    val active = s.fit == mode || (mode == VideoFit.ZoomH && s.fit == VideoFit.ZoomV && s.zoomX > 1.001f) ||
+                        (mode == VideoFit.ZoomV && s.fit == VideoFit.ZoomH && s.zoomY > 1.001f)
+                    val shown = when (mode) { VideoFit.ZoomH -> if (axesOn) s.zoomX else 1f; VideoFit.ZoomV -> if (axesOn) s.zoomY else 1f; else -> if (active) s.zoom else 1f }
+                    PopSlider(fitName(mode), "%d %%".format((shown * 100 + 0.5f).toInt()), active = active,
+                        modifier = if (active) Modifier.focusRequester(first) else Modifier,
+                        onStep = { d ->
+                            val step = 0.02f * d
+                            val axes = s.fit == VideoFit.ZoomH || s.fit == VideoFit.ZoomV
+                            when (mode) {
+                                VideoFit.ZoomH -> { if (!axes) { s.zoomX = 1f; s.zoomY = 1f }; s.zoomX = (s.zoomX + step).coerceIn(1f, 1.6f) }
+                                VideoFit.ZoomV -> { if (!axes) { s.zoomX = 1f; s.zoomY = 1f }; s.zoomY = (s.zoomY + step).coerceIn(1f, 1.6f) }
+                                else -> { val base = if (s.fit == mode) s.zoom else 1f; s.zoom = (base + step).coerceIn(1f, 1.6f) }
+                            }
+                            s.fit = mode; s.applyFit()
+                        },
+                        onClick = {
+                            if (s.fit != mode) {
+                                val axes = s.fit == VideoFit.ZoomH || s.fit == VideoFit.ZoomV
+                                val toAxes = mode == VideoFit.ZoomH || mode == VideoFit.ZoomV
+                                if (!(axes && toAxes)) { s.zoom = 1f; s.zoomX = 1f; s.zoomY = 1f }
+                                s.fit = mode; s.applyFit()
+                            }
+                            close()
+                        })
+                }
+            }
+            Menu.Engine -> PopPanel(maxHeight = 440.dp) {
+                val first = rememberFirst()
+                PopHeader(tr("Decoder"), back)
+                PopNote(tr("Gilt für diesen Fernseher"))
+                PopRow(tr("Info zu den Decodern"), { sub(Menu.DecoderInfo) }, leading = Icons.Outlined.Info, chevron = true)
+                PopLine()
+                // Gewählt ist: eigene Wahl für diesen Titel (gemerkt oder nur jetzt), sonst Grundeinstellung (meist Automatisch)
+                val dKey = PlayerSettings.decoderKey(s.info)
+                val own = PlayerSettings.titleDecoder(ctx, dKey) ?: PlayerSettings.sessionDecoder[dKey]
+                val cur = own ?: PlayerSettings.xvidMode(ctx)
+                var remember by remember { mutableStateOf(PlayerSettings.rememberDecoder(ctx)) }
+                PopRow(if (s.info.local) tr("Für diesen Ordner merken") else tr("Für diesen Film bzw. diese Serie merken"), { toggleRemember(); remember = !remember },
+                    subtitle = if (!remember) tr("Deine Wahl gilt nur für diese Wiedergabe")
+                        else if (s.info.local) tr("Deine Wahl gilt für alle Dateien in diesem Ordner") else tr("Deine Wahl gilt für den ganzen Film bzw. die ganze Serie"),
+                    checked = remember, gold = remember)
+                PopLine()
+                PopRow(tr("Automatisch"), { pickDecoder(PlayerSettings.XVID_AUTO) }, if (cur == PlayerSettings.XVID_AUTO) Modifier.focusRequester(first) else Modifier,
+                    subtitle = tr("Für dieses Gerät: %s").format(PlayerSettings.xvidLabel(EngineChooser.autoDecoder(s.info))), checked = cur == PlayerSettings.XVID_AUTO)
+                PlayerSettings.XVID_MODES.forEach { m ->
+                    if (m == PlayerSettings.XVID_MEDIA3_SOFT) PopLine()
+                    PopRow(PlayerSettings.xvidLabel(m), { pickDecoder(m) }, if (m == cur) Modifier.focusRequester(first) else Modifier, checked = m == cur)
+                }
+                PopLine()
+                val picOk = s.engine.supportsPicture
+                PopRow(tr("Bild"), { sub(Menu.Picture) }, enabled = picOk, chevron = picOk,
+                    subtitle = when {
+                        picOk -> tr("Helligkeit, Kontrast, Sättigung, Gamma")
+                        s.engineName == PlayerSettings.ENGINE_MPV -> tr("Mit Chip bei Xvid/AVI nicht möglich")
+                        else -> tr("Mit dem Android-Player nicht möglich")
+                    })
+                PopRow(tr("Testanzeige"), toggleTest, subtitle = tr("Messwerte im Bild"), checked = testOverlay, gold = testOverlay)
+            }
+            Menu.Picture -> PopPanel {
+                val first = rememberFirst()
+                PopHeader(tr("Bild"), back)
+                PopNote(scopeNote)
+                val p = s.picture
+                fun v(x: Int) = if (x > 0) "+$x" else "$x"
+                PopSlider(tr("Helligkeit"), v(p.brightness), { d -> s.changePicture(s.picture.copy(brightness = (s.picture.brightness + 2 * d).coerceIn(PictureAdjust.MIN, PictureAdjust.MAX))) }, close, Modifier.focusRequester(first))
+                PopSlider(tr("Kontrast"), v(p.contrast), { d -> s.changePicture(s.picture.copy(contrast = (s.picture.contrast + 2 * d).coerceIn(PictureAdjust.MIN, PictureAdjust.MAX))) }, close)
+                PopSlider(tr("Sättigung"), v(p.saturation), { d -> s.changePicture(s.picture.copy(saturation = (s.picture.saturation + 2 * d).coerceIn(PictureAdjust.MIN, PictureAdjust.MAX))) }, close)
+                PopSlider(tr("Gamma"), v(p.gamma), { d -> s.changePicture(s.picture.copy(gamma = (s.picture.gamma + 2 * d).coerceIn(PictureAdjust.MIN, PictureAdjust.MAX))) }, close)
+                PopLine()
+                PopRow(tr("Zurücksetzen"), { s.changePicture(PictureAdjust()) }, enabled = !p.neutral, trailingIcon = Icons.Outlined.RestartAlt)
+            }
+            Menu.Audio, Menu.Subtitles -> PopPanel {
+                val first = rememberFirst()
+                val kind = if (menu == Menu.Audio) TrackKind.Audio else TrackKind.Subtitle
+                // (id, Name, gewählt) – Direct Play: Spuren des Players; umgewandelt: Spuren des Servers
+                val entries: List<Triple<Any?, String, Boolean>> = if (s.kbps == 0) {
+                    val tracks = remember(menu) { s.engine.tracks(kind) }
+                    buildList {
+                        if (kind == TrackKind.Subtitle) add(Triple(null, tr("Aus"), tracks.none { it.selected }))
+                        tracks.forEach { add(Triple(it.id, it.label, it.selected)) }
+                    }
+                } else {
+                    val streams = if (kind == TrackKind.Audio) s.info.media.audio else s.info.media.subtitles
+                    buildList {
+                        if (kind == TrackKind.Subtitle) add(Triple(null, tr("Aus"), streams.none { it.selected }))
+                        streams.forEach { add(Triple(it.id, it.extendedDisplayTitle ?: it.displayTitle ?: it.language ?: "?", it.selected)) }
+                    }
+                }
+                PopNote(if (kind == TrackKind.Audio) tr("Tonspur") else tr("Untertitel"))
+                if (entries.isEmpty()) Text(tr("Keine Spuren vorhanden"), color = Pop.Dim, fontFamily = Figtree, fontSize = 15.sp,
+                    modifier = Modifier.padding(12.dp).focusRequester(first).focusable())
+                val start = entries.indexOfFirst { it.third }.coerceAtLeast(0)
+                entries.forEachIndexed { i, (id, label, selected) ->
+                    if (kind == TrackKind.Subtitle && i == 1) PopLine()
+                    // Name · Format: das Format klein darunter
+                    val parts = label.split(" · ")
+                    PopRow(parts.first(), {
+                        close()
+                        if (s.kbps == 0) s.engine.select(kind, id as String?)
+                        else {
+                            val lid = id as Long?
+                            val audioId = if (kind == TrackKind.Audio) lid else s.info.media.audio.firstOrNull { it.selected }?.id
+                            val subId = if (kind == TrackKind.Subtitle) lid else s.info.media.subtitles.firstOrNull { it.selected }?.id
+                            scope.launch { plex.selectStreams(s.info, audioId, subId); s.startAt(s.position()) }
+                        }
+                    }, if (i == start) Modifier.focusRequester(first) else Modifier,
+                        subtitle = parts.drop(1).joinToString(" · ").ifBlank { null }, checked = selected)
+                }
+                if (kind == TrackKind.Audio) {
+                    PopLine()
+                    PopRow(tr("Audiosynchronisierung anpassen"), { sub(Menu.Sync) }, chevron = true,
+                        subtitle = if (s.engine.supportsAudioDelay) (if (s.audioDelay > 0) "+" else "") + "${s.audioDelay} ms" else tr("Nur mit mpv"))
+                }
+            }
+            Menu.Sync -> PopPanel {
+                val first = rememberFirst()
+                PopHeader(tr("Audiosynchronisierung"), back, Modifier.then(if (!s.engine.supportsAudioDelay) Modifier.focusRequester(first) else Modifier))
+                PopNote(scopeNote)
+                if (!s.engine.supportsAudioDelay) {
+                    PopNote(tr("Der Android-Player kann den Ton nicht verschieben. Im Decoder-Menü einen mpv-Decoder wählen."))
+                    return@PopPanel
+                }
+                PopSlider(tr("Ton-Versatz"), (if (s.audioDelay > 0) "+" else "") + "${s.audioDelay} ms",
+                    { d -> s.changeAudioDelay((s.audioDelay + 10 * d).coerceIn(-2000, 2000)) }, close, Modifier.focusRequester(first))
+                PopNote(tr("Plus: Ton kommt später · Minus: Ton kommt früher"))
+                PopRow(tr("Zurücksetzen"), { s.changeAudioDelay(0) }, enabled = s.audioDelay != 0, trailingIcon = Icons.Outlined.RestartAlt)
+            }
+            else -> Unit
         }
     }
 
+    /** Info zu den Decodern: links die Einträge, rechts die Beschreibung (▲▼ wählt, Zurück schließt). */
     @Composable
-    private fun MenuRow(label: String, selected: Boolean, modifier: Modifier = Modifier, trailing: String? = null, onClick: () -> Unit) {
-        // Gleiche Zeile wie im Launcher: Auswahlpunkt, Text, rechts der Wert
-        GlassRow(label, onClick, modifier, leading = { RadioDot(selected) }, value = trailing)
-    }
-
-    /** Bildformat: Original, Füllen, Strecken, Zoom (◀ ▶ stufenlos). Gilt für den ganzen Film bzw. die Serie. */
-    @Composable
-    private fun FormatMenu(s: PlaybackSession, onClose: () -> Unit) {
-        val first = remember { FocusRequester() }
-        LaunchedEffect(Unit) { delay(50); runCatching { first.requestFocus() } }
-        MenuPanel {
-            FrostTitle(tr("Bildformat"))
-            Text(tr("Gilt für diesen Film bzw. die ganze Serie"), color = Glass.TextDim, fontSize = Glass.RowSub, modifier = Modifier.padding(start = 4.dp, bottom = 6.dp))
+    private fun DecoderInfo(onClose: () -> Unit) {
+        data class E(val key: String, val title: String, val tag: String, val tagKind: Int, val text: List<String>, val facts: List<Pair<String, String>>)
+        val ok = 0; val test = 1; val warn = 2
+        val items = remember {
             listOf(
-                VideoFit.Original to tr("Original – mit Balken"),
-                VideoFit.Fill to tr("Füllen – ohne Balken, Rand abgeschnitten"),
-                VideoFit.Stretch to tr("Strecken – ganzer Bildschirm, verzerrt"),
-            ).forEach { (fit, label) ->
-                MenuRow(label, s.fit == fit, if (s.fit == fit) Modifier.focusRequester(first) else Modifier) {
-                    s.fit = fit; s.zoom = 1f; s.zoomX = 1f; s.zoomY = 1f; s.applyFit(); onClose()
-                }
-            }
-            // Stufenloser Zoom (beide Achsen, nur Breite, nur Höhe): ◀ ▶ ändert sofort sichtbar, OK schließt
-            ZoomRow(s, VideoFit.Zoom, tr("Zoom  ◀ ▶"), first, onClose)
-            ZoomRow(s, VideoFit.ZoomH, tr("Zoomen horizontal  ◀ ▶"), first, onClose)
-            ZoomRow(s, VideoFit.ZoomV, tr("Zoomen vertikal  ◀ ▶"), first, onClose)
+                E("warn", tr("Warnung: Software"), tr("Prozessor rechnet"), warn, listOf(
+                    tr("Beim Software-Decoder rechnet der Prozessor des Fernsehers jedes Bild selbst. Das kann ihn voll auslasten."),
+                    tr("Mögliche Folgen: Ruckeln, Tonaussetzer, träge Bedienung, ein warmes Gerät. 1080p, 4K und HEVC mit 10 Bit schafft er oft nicht. Auf manchen Fernsehern bleibt das Bild schwarz.")),
+                    listOf(tr("Nutzen, wenn") to tr("der Chip ein Format nicht abspielen kann"), tr("Sonst") to tr("einen Chip-Decoder wählen"))),
+                E("-", "", "", 0, emptyList(), emptyList()),
+                E(PlayerSettings.XVID_AUTO, tr("Automatisch"), tr("Grundeinstellung"), ok, listOf(
+                    tr("Wählt für jeden Film den Decoder, der auf diesem Gerät am besten läuft – nach den bisherigen Tests:"),
+                    tr("Normalerweise „Android-Player + Zeitreparatur“. Hat der Film keine Tonspur, die das Gerät abspielen kann (z. B. nur Dolby TrueHD), nimmt er „Chip mit mpv“. Kann der Chip das Bildformat nicht, nimmt er „Software mit mpv“. Auf Sony-Fernsehern bekommt Xvid/AVI „Software mit mpv“, weil der Chip dort schwarz bleibt."),
+                    tr("Wählst du im Player selbst einen Decoder, gilt er – mit „Für diesen Film bzw. diese Serie merken“ – für den ganzen Film bzw. die ganze Serie, sonst nur für diese Wiedergabe.")),
+                    listOf(tr("Getestet") to tr("Philips: ja · Mi Box: noch nicht getestet · Sony: noch nicht getestet"))),
+                E(PlayerSettings.XVID_MEDIA3, PlayerSettings.xvidLabel(PlayerSettings.XVID_MEDIA3), tr("Empfohlen"), ok, listOf(
+                    tr("Androids eigener Player mit dem Chip des Fernsehers."),
+                    tr("Gibt der Chip Bilder mit doppelter Zeit aus (typisch bei Xvid/AVI), werden die Zeiten repariert. Verzählt sich der Chip nach dem Umschalten, wird das korrigiert. Kann der Chip ein Format nicht, weicht der Player auf Software aus.")),
+                    listOf(tr("Start") to tr("schnell"), tr("Last") to tr("gering"), tr("Ton-Sync") to tr("nein"), tr("Bild-Regler") to tr("nein"))),
+                E(PlayerSettings.XVID_MEDIA3_CLOCK, PlayerSettings.xvidLabel(PlayerSettings.XVID_MEDIA3_CLOCK), tr("Gut für Xvid"), ok, listOf(
+                    tr("Wie „Zeitreparatur“, aber jedes Bild kommt strikt im Takt der Datei – bei 25 Bildern pro Sekunde alle 40 ms."),
+                    tr("Sehr gleichmäßig bei alten AVI-Dateien. Hat eine Datei Lücken oder eine wechselnde Bildrate, kann das Bild langsam gegenüber dem Ton wandern.")),
+                    listOf(tr("Start") to tr("schnell"), tr("Last") to tr("gering"), tr("Bild-Regler") to tr("nein"))),
+                E(PlayerSettings.XVID_MEDIA3_MATCH, PlayerSettings.xvidLabel(PlayerSettings.XVID_MEDIA3_MATCH), tr("Test"), test, listOf(
+                    tr("Jedes Bild vom Chip bekommt seine echte Zeit aus der Datei statt einer weitergezählten."),
+                    tr("Soll Tonversatz nach dem Umschalten ganz verhindern. Noch in Erprobung.")),
+                    listOf(tr("Start") to tr("schnell"), tr("Last") to tr("gering"))),
+                E(PlayerSettings.XVID_MEDIA3_RAW, PlayerSettings.xvidLabel(PlayerSettings.XVID_MEDIA3_RAW), tr("Vergleich"), test, listOf(
+                    tr("Der Android-Player ganz ohne Korrekturen – nur zum Vergleichen."),
+                    tr("Bei Xvid/AVI zeigt der Chip auf manchen Fernsehern nur jedes zweite Bild: Das Bild ruckelt. Andere Formate laufen normal.")),
+                    listOf(tr("Last") to tr("gering"))),
+                E(PlayerSettings.XVID_CHIP, PlayerSettings.xvidLabel(PlayerSettings.XVID_CHIP), tr("Alle Formate"), ok, listOf(
+                    tr("Der Player mpv mit dem Chip des Fernsehers. Spielt fast jedes Format bei sehr gleichmäßiger Bildfolge."),
+                    tr("Die Ton-Synchronisation ist einstellbar. Der Start dauert etwas länger.")),
+                    listOf(tr("Start") to tr("ca. 1,5 s"), tr("Last") to tr("gering"), tr("Ton-Sync") to tr("ja"), tr("Bild-Regler") to tr("ja, außer bei Xvid"))),
+                E(PlayerSettings.XVID_MEDIA3_CHIP, PlayerSettings.xvidLabel(PlayerSettings.XVID_MEDIA3_CHIP), tr("Nur Chip"), test, listOf(
+                    tr("Wie „Zeitreparatur“, aber ohne Ausweichen auf Software."),
+                    tr("Kann der Chip ein Format nicht oder ist er noch belegt, gibt es eine Fehlermeldung. Gut zum Prüfen, ob der Chip ein Format selbst schafft.")),
+                    listOf(tr("Start") to tr("schnell"), tr("Last") to tr("gering"))),
+                E("-", "", "", 0, emptyList(), emptyList()),
+                E(PlayerSettings.XVID_MEDIA3_SOFT, PlayerSettings.xvidLabel(PlayerSettings.XVID_MEDIA3_SOFT), tr("Software"), warn, listOf(
+                    tr("Androids eingebauter Software-Decoder."),
+                    tr("Kann viele moderne Formate, aber kein Xvid mit B-Bildern und kein 4K-HEVC mit 10 Bit. Hohe Prozessorlast – siehe Warnung.")),
+                    listOf(tr("Last") to tr("hoch"), tr("Bild-Regler") to tr("nein"))),
+                E(PlayerSettings.XVID_SOFT, PlayerSettings.xvidLabel(PlayerSettings.XVID_SOFT), tr("Software"), warn, listOf(
+                    tr("mpv rechnet jedes Bild mit dem Prozessor und kann damit praktisch alles, auch seltene Formate."),
+                    tr("Braucht aber den stärksten Prozessor. Auf manchen Fernsehern bleibt das Bild bei Xvid schwarz. Siehe Warnung.")),
+                    listOf(tr("Last") to tr("sehr hoch"), tr("Ton-Sync") to tr("ja"), tr("Bild-Regler") to tr("ja"))),
+                E("-", "", "", 0, emptyList(), emptyList()),
+                E("pic", tr("Bild-Regler"), tr("Nur mpv"), ok, listOf(
+                    tr("Unter Decoder → Bild lassen sich Helligkeit, Kontrast, Sättigung und Gamma nachregeln. Die Werte gelten für den Film bzw. die ganze Serie und bleiben gespeichert."),
+                    tr("Das kann nur mpv: Er zeichnet das Bild dann über die Grafik des Fernsehers statt direkt aus dem Chip. Das kostet Leistung und kann auf schwachen Geräten ruckeln.")),
+                    listOf(PlayerSettings.xvidLabel(PlayerSettings.XVID_SOFT) to tr("ja"), PlayerSettings.xvidLabel(PlayerSettings.XVID_CHIP) to tr("ja, außer bei Xvid"), tr("Android-Player") to tr("nein"))),
+            )
         }
-    }
-
-    @Composable
-    private fun ZoomRow(s: PlaybackSession, mode: VideoFit, label: String, first: FocusRequester, onClose: () -> Unit) {
-        val interaction = remember { MutableInteractionSource() }
-        val focused by interaction.collectIsFocusedAsState()
-        val active = s.fit == mode || (mode == VideoFit.ZoomH && s.fit == VideoFit.ZoomV && s.zoomX > 1.001f) ||
-            (mode == VideoFit.ZoomV && s.fit == VideoFit.ZoomH && s.zoomY > 1.001f)
-        val zshape = RoundedCornerShape(17.dp)
-        Row(
-            Modifier.padding(top = 7.dp).fillMaxWidth().glassFocus(focused, zshape)
-                .background(if (focused) Color.Transparent else Color.White.copy(alpha = 0.11f), zshape)
-                .border(1.dp, Color.White.copy(alpha = if (focused) 0f else 0.16f), zshape)
-                .then(if (active) Modifier.focusRequester(first) else Modifier)
-                .onPreviewKeyEvent { ev ->
-                    if (ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-                    val step = when (ev.key) { Key.DirectionLeft -> -0.02f; Key.DirectionRight -> 0.02f; else -> return@onPreviewKeyEvent false }
-                    // Horizontal und vertikal haben je einen eigenen Wert und bleiben beim Wechsel zwischen beiden erhalten
-                    val axes = s.fit == VideoFit.ZoomH || s.fit == VideoFit.ZoomV
-                    when (mode) {
-                        VideoFit.ZoomH -> { if (!axes) { s.zoomX = 1f; s.zoomY = 1f }; s.zoomX = (s.zoomX + step).coerceIn(1f, 1.6f) }
-                        VideoFit.ZoomV -> { if (!axes) { s.zoomX = 1f; s.zoomY = 1f }; s.zoomY = (s.zoomY + step).coerceIn(1f, 1.6f) }
-                        else -> { val base = if (s.fit == mode) s.zoom else 1f; s.zoom = (base + step).coerceIn(1f, 1.6f) }
+        // Für welche Chips gebaut und wo getestet (Stand 12.12.2026) – ehrlich: ungetestet heißt ungetestet
+        val chips = remember {
+            val philips = tr("Philips (MediaTek MT5895, Android 11)")
+            val mibox = tr("Mi Box S (Amlogic, Android 9)")
+            val sony = tr("Sony (MediaTek)")
+            val open = tr("noch nicht getestet")
+            mapOf(
+                "warn" to listOf(tr("Betrifft") to tr("alle Geräte – je schwächer der Prozessor, desto eher Probleme")),
+                PlayerSettings.XVID_MEDIA3 to listOf(
+                    tr("Gebaut für") to tr("Chips, die bei Xvid/AVI doppelte Bildzeiten ausgeben oder sich nach dem Umschalten verzählen (MediaTek). Auf anderen Chips greift die Reparatur einfach nicht ein."),
+                    tr("Getestet") to "$philips: " + tr("sehr gut – Xvid, HEVC 4K, Dolby Vision; TrueHD wird automatisch durch Dolby Digital ersetzt") + " · $mibox: $open · $sony: $open"),
+                PlayerSettings.XVID_MEDIA3_CLOCK to listOf(
+                    tr("Gebaut für") to tr("MediaTek-Chips mit Xvid/AVI und fester Bildrate"),
+                    tr("Getestet") to "$philips: " + tr("sehr gut bei Xvid") + " · $mibox: $open · $sony: $open"),
+                PlayerSettings.XVID_MEDIA3_MATCH to listOf(
+                    tr("Gebaut für") to tr("MediaTek-Chips, bei denen nach dem Umschalten Tonversatz auftritt"),
+                    tr("Getestet") to "$philips: " + tr("gut, noch in Erprobung") + " · $mibox: $open · $sony: $open"),
+                PlayerSettings.XVID_MEDIA3_RAW to listOf(
+                    tr("Gebaut für") to tr("Vergleich – zeigt, wie der Chip ohne Hilfe arbeitet"),
+                    tr("Getestet") to "$philips: " + tr("Xvid ruckelt, HEVC gut") + " · $mibox: " + tr("früherer Android-Player lief ohne Ruckeln") + " · $sony: $open"),
+                PlayerSettings.XVID_CHIP to listOf(
+                    tr("Gebaut für") to tr("alle Chips; mpv bringt eigene Ton-Decoder mit (auch Dolby TrueHD und DTS-HD)"),
+                    tr("Getestet") to "$philips: " + tr("sehr gut – Xvid, HEVC 4K HDR, TrueHD") + " · $mibox: $open · $sony: $open"),
+                PlayerSettings.XVID_MEDIA3_CHIP to listOf(
+                    tr("Gebaut für") to tr("Prüfen, ob der Chip ein Format selbst schafft"),
+                    tr("Getestet") to "$philips: " + tr("gut (früher teils übersättigt, behoben)") + " · $mibox: $open · $sony: $open"),
+                PlayerSettings.XVID_MEDIA3_SOFT to listOf(
+                    tr("Gebaut für") to tr("Geräte ohne passenden Chip für moderne Formate"),
+                    tr("Getestet") to "$philips: " + tr("kein Bild bei Xvid") + " · $mibox: $open · $sony: $open"),
+                PlayerSettings.XVID_SOFT to listOf(
+                    tr("Gebaut für") to tr("Geräte, deren Chip ein Format nicht kann – z. B. Xvid auf manchen Sony-Fernsehern (Chip zeigt dort schwarz)"),
+                    tr("Getestet") to "$sony: " + tr("gut bei Xvid (Version 112)") + " · $philips: " + tr("schwarz bei Xvid, 4K zu schwer") + " · $mibox: $open"),
+                "pic" to listOf(tr("Getestet") to "$philips: " + tr("mit mpv") + " · $mibox: $open · $sony: $open"),
+            )
+        }
+        var cur by remember { mutableStateOf("warn") }
+        val first = remember { FocusRequester() }
+        LaunchedEffect(Unit) { delay(60); runCatching { first.requestFocus() } }
+        Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.45f))
+            .onPreviewKeyEvent { ev -> if (ev.key == Key.Back) { if (ev.type == KeyEventType.KeyUp) onClose(); true } else false },
+            contentAlignment = Alignment.Center) {
+            Row(Modifier.fillMaxWidth(0.82f).fillMaxHeight(0.82f).background(Pop.Bg, RoundedCornerShape(28.dp)).trapFocus().padding(22.dp)) {
+                Column(Modifier.width(300.dp).fillMaxHeight().verticalScroll(androidx.compose.foundation.rememberScrollState())) {
+                    Text(tr("Welcher Decoder wofür?"), color = Color.White, fontFamily = Figtree, fontSize = 20.sp, fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(start = 12.dp, bottom = 10.dp))
+                    items.forEach { e ->
+                        if (e.key == "-") PopLine()
+                        else PopRow(e.title, { }, if (e.key == "warn") Modifier.focusRequester(first) else Modifier,
+                            leading = if (e.tagKind == warn && e.key == "warn") Icons.Outlined.WarningAmber else null,
+                            checked = false, onFocus = { cur = e.key })
                     }
-                    s.fit = mode; s.applyFit()
-                    true
+                    PopNote(tr("▲▼ wählen · Zurück schließt"))
                 }
-                .clickable(interactionSource = interaction, indication = null) {
-                    if (s.fit != mode) {
-                        val axes = s.fit == VideoFit.ZoomH || s.fit == VideoFit.ZoomV
-                        val toAxes = mode == VideoFit.ZoomH || mode == VideoFit.ZoomV
-                        if (!(axes && toAxes)) { s.zoom = 1f; s.zoomX = 1f; s.zoomY = 1f }
-                        s.fit = mode; s.applyFit()
+                Spacer(Modifier.width(20.dp))
+                val e = items.first { it.key == cur }
+                Column(Modifier.weight(1f).fillMaxHeight().background(Pop.Card, RoundedCornerShape(22.dp)).verticalScroll(androidx.compose.foundation.rememberScrollState()).padding(26.dp)) {
+                    Text(e.title, color = Color.White, fontFamily = Figtree, fontSize = 24.sp, fontWeight = FontWeight.SemiBold)
+                    Spacer(Modifier.height(8.dp))
+                    val (tb, tf) = when (e.tagKind) { ok -> Color(0xFF1D3B2A) to Color(0xFF9FE0B4); test -> Color(0xFF2C2A14) to Color(0xFFF2D27A); else -> Color(0xFF3D1A1A) to Color(0xFFF7A8A8) }
+                    Text(e.tag, color = tf, fontFamily = Figtree, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.background(tb, RoundedCornerShape(8.dp)).padding(horizontal = 10.dp, vertical = 3.dp))
+                    Spacer(Modifier.height(16.dp))
+                    e.text.forEach { t ->
+                        Text(t, color = Color(0xFFC3CCD8), fontFamily = Figtree, fontSize = 15.sp, lineHeight = 22.sp)
+                        Spacer(Modifier.height(10.dp))
                     }
-                    onClose()
+                    Spacer(Modifier.height(6.dp))
+                    (e.facts + (chips[e.key] ?: emptyList())).forEach { (k, v) ->
+                        Row(Modifier.padding(vertical = 3.dp)) {
+                            Text(k, color = Pop.Dim, fontFamily = Figtree, fontSize = 13.sp, fontWeight = FontWeight.Medium, modifier = Modifier.width(150.dp))
+                            Text(v, color = Color(0xFFC3CCD8), fontFamily = Figtree, fontSize = 13.sp, lineHeight = 19.sp)
+                        }
+                    }
                 }
-                .padding(horizontal = 10.dp, vertical = 9.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            androidx.compose.runtime.CompositionLocalProvider(androidx.tv.material3.LocalContentColor provides (if (focused) MediaUi.FocusText else Color.White)) {
-                Box(Modifier.size(Glass.IconBox), contentAlignment = Alignment.Center) { RadioDot(active) }
             }
-            Text(label, color = if (focused) MediaUi.FocusText else Color.White, fontSize = Glass.RowTitle, fontWeight = FontWeight.Medium,
-                modifier = Modifier.padding(start = 10.dp).weight(1f))
-            val axesOn = s.fit == VideoFit.ZoomH || s.fit == VideoFit.ZoomV
-            val shown = when (mode) {
-                VideoFit.ZoomH -> if (axesOn) s.zoomX else 1f
-                VideoFit.ZoomV -> if (axesOn) s.zoomY else 1f
-                else -> if (active) s.zoom else 1f
+        }
+    }
+
+    /** Testanzeige: was der Player gerade im Hintergrund tut (Variante, Decoder, Bilder, Zeitabweichung, CPU). */
+    @Composable
+    private fun TestOverlay(s: PlaybackSession, modifier: Modifier) {
+        val ctx = this@PlayerActivity
+        var rows by remember { mutableStateOf<List<Pair<String, String>>>(emptyList()) }
+        LaunchedEffect(s) {
+            var lastCpu = -1L; var lastAt = 0L
+            val cores = Runtime.getRuntime().availableProcessors().coerceAtLeast(1)
+            while (true) {
+                val e = s.engine
+                // CPU der App aus /proc/self/stat (utime + stime in Ticks zu 10 ms)
+                val cpu = withContext(Dispatchers.IO) { runCatching {
+                    val f = java.io.File("/proc/self/stat").readText().substringAfter(") ").split(' ')
+                    f[11].toLong() + f[12].toLong()
+                }.getOrNull() }
+                val now = android.os.SystemClock.elapsedRealtime()
+                val cpuText = if (cpu != null && lastCpu >= 0 && now > lastAt) "%d %%".format((cpu - lastCpu) * 10 * 100 / (now - lastAt) / cores) else "-"
+                if (cpu != null) { lastCpu = cpu; lastAt = now }
+                val variant = PlayerSettings.xvidLabel(PlayerSettings.decoderFor(ctx, s.info)) + " (" + PlayerSettings.decoderSource(ctx, s.info) + ")"
+                rows = listOf("Variante" to variant, "Datei" to "${s.info.container ?: "-"} · ${s.info.videoCodec ?: "-"} · ${s.info.audioCodec ?: "-"}") +
+                    e.testInfo() + listOf("Position" to "%.1f s".format(java.util.Locale.US, s.position() / 1000.0), "CPU App" to cpuText,
+                        "Antwortet" to if (e.responding) "ja" else "nein")
+                delay(500)
             }
-            Text("%d %%".format((shown * 100 + 0.5f).toInt()), color = (if (focused) MediaUi.FocusText else Color.White).copy(alpha = 0.68f), fontSize = Glass.RowValue)
+        }
+        Column(modifier.width(420.dp).background(Color(0xE01C1E22), RoundedCornerShape(14.dp)).padding(horizontal = 16.dp, vertical = 12.dp)) {
+            Text(tr("Testanzeige"), color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(bottom = 6.dp))
+            rows.forEach { (k, v) ->
+                Row {
+                    Text(k, color = Color(0xFF9AA3AD), fontSize = 12.sp, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace, modifier = Modifier.width(150.dp))
+                    Text(v, color = Color(0xFFE6E6E6), fontSize = 12.sp, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
         }
     }
 
     @Composable
-    private fun EngineMenu(options: List<Pair<String, String>>, current: String, stored: String?, remember: Boolean, reason: String,
-                           onRemember: (Boolean) -> Unit, onPick: (String) -> Unit) {
-        val first = androidx.compose.runtime.remember { FocusRequester() }
-        LaunchedEffect(Unit) { delay(50); runCatching { first.requestFocus() } }
-        MenuPanel {
-            Text(tr("Player"), color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 12.dp, bottom = 4.dp))
-            Text(tr("Jetzt: %s").format((if (current == PlayerSettings.ENGINE_MPV) "mpv" else "Android") + " – " + reason),
-                color = MediaUi.Dim, fontSize = 13.sp, modifier = Modifier.padding(start = 12.dp, bottom = 12.dp))
-            val active = stored?.takeIf { it != PlayerSettings.ENGINE_AUTO } ?: PlayerSettings.ENGINE_AUTO
-            options.forEach { (key, label) ->
-                MenuRow(label, key == active, if (key == active) Modifier.focusRequester(first) else Modifier) { onPick(key) }
-            }
-            Spacer(Modifier.height(10.dp))
-            MenuRow(tr("Für diesen Titel merken"), false, trailing = if (remember) tr("An") else tr("Aus")) { onRemember(!remember) }
-        }
-    }
-
-    @Composable
-    private fun NextCard(n: PlexMediaItem, countdown: Int, modifier: Modifier, focus: FocusRequester, onPlay: () -> Unit, onDismiss: () -> Unit) {
+    private fun NextCard(n: PlexMediaItem, countdown: Int?, modifier: Modifier, focus: FocusRequester, onPlay: () -> Unit, onDismiss: () -> Unit) {
         Column(modifier.width(400.dp).frosted(RoundedCornerShape(24.dp)).trapFocus().padding(18.dp)) {
-            Kicker(tr("Nächste Folge in %d s").format(countdown))
+            Kicker(if (countdown != null) tr("Nächste Folge in %d s").format(countdown) else tr("Nächste Folge"))
             Spacer(Modifier.height(6.dp))
             Text(n.episodeLine ?: n.title, color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Spacer(Modifier.height(12.dp))
@@ -1041,26 +1350,6 @@ class PlayerActivity : ComponentActivity() {
 }
 
 // ================================================================================== Datenfluss (Leiste)
-
-@Composable
-internal fun BandwidthChip(bps: Long?, @Suppress("UNUSED_PARAMETER") history: List<Float>, onClick: () -> Unit) {
-    // Starr: feste Breite (springt nicht, wenn die Zahl länger wird), ohne Verlaufskurve
-    val interaction = remember { MutableInteractionSource() }
-    val focused by interaction.collectIsFocusedAsState()
-    val fg = if (focused) MediaUi.FocusText else Color.White
-    Row(
-        Modifier.height(30.dp).width(116.dp)
-            .background(if (focused) MediaUi.Focus else Color.White.copy(alpha = 0.12f), RoundedCornerShape(15.dp))
-            .border(1.dp, if (focused) MediaUi.Focus else Color.White.copy(alpha = 0.28f), RoundedCornerShape(15.dp))
-            .clickable(interactionSource = interaction, indication = null, onClick = onClick)
-            .padding(horizontal = 11.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.Center,
-    ) {
-        Icon(Icons.Outlined.Download, null, tint = fg, modifier = Modifier.size(15.dp))
-        Text(" " + mbit(bps), color = fg, fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1)
-    }
-}
 
 internal fun mbit(bps: Long?): String = when {
     bps == null -> "–"

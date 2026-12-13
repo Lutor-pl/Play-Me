@@ -5,15 +5,9 @@ package app.amoenus.launcher
 
 import android.content.Context
 import android.graphics.Bitmap
-import android.os.Handler
-import android.os.HandlerThread
-import android.view.PixelCopy
-import android.view.SurfaceView
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
 
 /**
  * Fortschritt von Dateien (Play Me), nur auf diesem Gerät: Stelle, Dauer, gesehen, zuletzt. Dazu ein Standbild der
@@ -73,13 +67,6 @@ object LocalProgress {
     /** Aus „Weiterschauen“ nehmen (Stelle und Standbild vergessen). */
     fun remove(c: Context, id: String) {
         write(c, all(c).filter { it.id != id }); deleteImages(c, id)
-    }
-
-    /** Alles einer Quelle vergessen (Freigabe entfernt): Stellen und Bilder. */
-    fun removeSource(c: Context, srcId: String) {
-        val (gone, keep) = all(c).partition { it.id.startsWith("$srcId|") }
-        if (gone.isEmpty()) return
-        write(c, keep); gone.forEach { deleteImages(c, it.id) }
     }
 
     /** Alle Bilder eines Titels: Standbild, Vorschaubild und Kapitelbilder. */

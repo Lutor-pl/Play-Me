@@ -65,7 +65,7 @@ class MediaActivity : ComponentActivity() {
         library = PlexLibrary(plex)
         images = PlexImages(this, library)
         route.value = routeFrom(intent)
-        setContent {
+        setContent { FigtreeText {
             androidx.compose.runtime.key(routeNonce.intValue) { MediaApp(
                 source = library,
                 images = images,
@@ -78,7 +78,7 @@ class MediaActivity : ComponentActivity() {
                 ),
                 startRoute = route.value,
             ) }
-        }
+        } }
     }
 
     override fun onRestart() {

@@ -45,9 +45,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.scale
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -104,35 +101,8 @@ fun Modifier.mediaGlass(shape: Shape = MediaUi.Panel, strength: Float = 1f): Mod
     }
     .border(1.dp, Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.40f), Color.White.copy(alpha = 0.12f))), shape)
 
-/** Rauchglas für die Bedienleiste im Player: dunkel getönt, der Film schimmert nur noch ruhig durch. */
-fun Modifier.smokeGlass(shape: Shape = MediaUi.Panel, density: Float = 0.56f): Modifier = this
-    .clip(shape)
-    .drawBehind {
-        drawRect(Color(0xFF0A0D11).copy(alpha = density))
-        drawRect(Brush.verticalGradient(0f to Color.White.copy(alpha = 0.10f), 0.4f to Color.White.copy(alpha = 0.03f)))
-    }
-    .border(1.dp, Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.30f), Color.White.copy(alpha = 0.10f))), shape)
-
-/**
- * Mattglas wie die Fenster des Launchers: weichgezeichnetes Bild dahinter, heller Schleier, Glanz von oben, helle
- * Glaskante. Ohne Aufnahme (z. B. über laufendem Video) durchscheinendes Graphit mit demselben Schleier und Rand.
- */
-fun Modifier.frosted(shape: Shape): Modifier = composed {
-    if (Backdrop.image != null && !LocalPlainGlass.current) glass(shape)
-    else this.clip(shape)
-        .drawBehind {
-            drawRect(Glass.Graphite.copy(alpha = 0.62f))
-            drawRect(Color.White.copy(alpha = 0.12f))
-            drawRect(Brush.verticalGradient(0f to Color.White.copy(alpha = 0.16f), 0.40f to Color.Transparent))
-        }
-        .border(1.5.dp, Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.45f), Color.White.copy(alpha = 0.14f))), shape)
-}
-
-/**
- * Im Launcher gehört die Aufnahme für das Mattglas zur Startseite des Launchers und passt nicht zu einem Fenster der
- * Mediatheken (helle, falsche Farben, Schrift unlesbar) – dort daher immer das durchscheinende Graphit.
- */
-val LocalPlainGlass = androidx.compose.runtime.staticCompositionLocalOf { false }
+/** Fensterfläche in den Mediatheken und im Player: sehr dunkles Nachtblau. */
+fun Modifier.frosted(shape: Shape): Modifier = this.clip(shape).background(Pop.Bg)
 
 /**
  * Rauchglas über laufendem Film: dunkel getönt und durchsichtig (Android 11 kann Video dahinter nicht weichzeichnen),

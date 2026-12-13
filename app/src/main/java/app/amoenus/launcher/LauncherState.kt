@@ -56,9 +56,14 @@ class LauncherState(private val prefs: LauncherPrefs) {
 
     /** Eingelesene Apps (ohne den eingebauten Plex Player). */
     private var loadedApps by mutableStateOf<List<AppEntry>>(emptyList())
+    /** Apps der Leiste vom letzten Mal (Paket, Activity, Name, TV-App) – nur bis die echte Liste eingelesen ist. */
+    private val dockSnapshot: List<AppEntry> = prefs.string(KEY_DOCK_SNAPSHOT).orEmpty().split('\n').mapNotNull { l ->
+        l.split('\t').takeIf { it.size == 4 }?.let { AppEntry(it[0], it[1], it[2], it[3] == "1") }
+    }
     /** Alle Apps für Leiste und „Alle Apps“: eingelesene Apps plus Plex Player, je nach den Schaltern unter „Player“. */
     val apps: List<AppEntry> get() {
-        val list = loadedApps.filter { it.packageName != PLAY_ME_PACKAGE || playMeOn.on }
+        // Gleich nach einem Neustart, bevor die Apps eingelesen sind: die Leiste vom letzten Mal, damit sie sofort dasteht
+        val list = loadedApps.ifEmpty { dockSnapshot }.filter { it.packageName != PLAY_ME_PACKAGE || playMeOn.on }
         return if (plexPlayerOn.on && plexConfigured) (list + PLEX_PLAYER_ENTRY).sortedBy { it.label.lowercase() } else list
     }
     /** Nur für Tests: Apps setzen, ohne die einmaligen Voreinstellungen. */
@@ -82,6 +87,7 @@ class LauncherState(private val prefs: LauncherPrefs) {
     /** Neue App-Liste übernehmen. Beim allerersten Laden wird YouTube vorne in die Leiste gelegt. */
     fun onAppsLoaded(list: List<AppEntry>) {
         loadedApps = list
+        saveDockSnapshot()
         // Einmalig: Plex Player und Play Me, die früher fest links in der Leiste standen, als Favoriten vorn einreihen
         if (!prefs.bool("players_in_favorites", false) && list.isNotEmpty()) {
             prefs.setBool("players_in_favorites", true)
@@ -93,10 +99,17 @@ class LauncherState(private val prefs: LauncherPrefs) {
         val youtube = DEFAULT_FAVORITES.firstOrNull { pkg -> list.any { it.packageName == pkg } } ?: return
         if (youtube !in favorites) {
             favorites = (listOf(youtube) + favorites).take(MAX_SLOTS)
-            prefs.favorites = favorites
+            prefs.favorites = favorites; saveDockSnapshot()
         }
     }
     fun onHomePressed() { homePressed++ }
+
+    private fun saveDockSnapshot() {
+        if (loadedApps.isEmpty()) return
+        val text = favoriteApps().filter { it.packageName != PLEX_PLAYER_PKG }
+            .joinToString("\n") { listOf(it.packageName, it.activityName, it.label.replace('\t', ' ').replace('\n', ' '), if (it.isTvApp) "1" else "0").joinToString("\t") }
+        if (text != prefs.string(KEY_DOCK_SNAPSHOT)) prefs.setString(KEY_DOCK_SNAPSHOT, text)
+    }
 
     /** Wird erhöht, wenn „Alle Apps“ von außen geöffnet werden soll (mi-Taste). */
     var allAppsRequested by mutableIntStateOf(0); private set
@@ -124,7 +137,7 @@ class LauncherState(private val prefs: LauncherPrefs) {
         val installed = apps.mapTo(HashSet()) { it.packageName }
         val current = if (installed.isEmpty()) favorites else favorites.filter { it in installed }
         favorites = if (pkg in current) current - pkg else current + pkg
-        prefs.favorites = favorites
+        prefs.favorites = favorites; saveDockSnapshot()
         return true
     }
 
@@ -135,7 +148,7 @@ class LauncherState(private val prefs: LauncherPrefs) {
         val to = (from + delta).coerceIn(0, list.lastIndex)
         list.add(to, list.removeAt(from))
         favorites = list
-        prefs.favorites = list
+        prefs.favorites = list; saveDockSnapshot()
     }
 
     fun setHidden(pkg: String, hide: Boolean) {
@@ -160,6 +173,7 @@ class LauncherState(private val prefs: LauncherPrefs) {
         /** Einstellbare Zahl der App-Plätze in der Leiste; dazu kommt immer „Alle Apps“. */
         const val MIN_SLOTS = 3
         const val MAX_SLOTS = 8
+        private const val KEY_DOCK_SNAPSHOT = "dock_snapshot"
 
         /** YouTube für Android TV, sonst die Handy-Version (z. B. auf manchen Sticks). */
         val DEFAULT_FAVORITES = listOf("com.google.android.youtube.tv", "com.google.android.youtube")

@@ -18,13 +18,16 @@ android {
 
     defaultConfig {
         applicationId = "app.amoenus.playme"
-        minSdk = 21
-        targetSdk = 35
-        versionCode = 53
-        versionName = "1.0.52"
+        minSdk = 24
+        targetSdk = 36
+        versionCode = 69
+        versionName = "1.0.67"
         ndk { abiFilters += listOf("armeabi-v7a", "arm64-v8a") }
     }
     sourceSets["main"].java.srcDirs("src/main/java", "../app/src/main/java")
+    // Schrift Figtree (und ihre Lizenz) wie im Launcher
+    sourceSets["main"].res.srcDirs("src/main/res", "../app/src/main/res-fonts")
+    sourceSets["main"].assets.srcDirs("src/main/assets", "../app/src/main/assets")
 
     signingConfigs {
         if (keystoreProps.isNotEmpty()) create("release") {
@@ -56,7 +59,11 @@ android {
             it.systemProperty("robolectric.dependency.dir", roboJars.path)
         }
     }
-    packaging { resources.excludes += listOf("META-INF/versions/9/OSGI-INF/MANIFEST.MF", "META-INF/DEPENDENCIES") }
+    packaging {
+        resources.excludes += listOf("META-INF/versions/9/OSGI-INF/MANIFEST.MF", "META-INF/DEPENDENCIES")
+        // Native Bibliotheken gepackt lassen (APK ~28 MB statt ~52 MB)
+        jniLibs.useLegacyPackaging = true
+    }
 }
 
 dependencies {

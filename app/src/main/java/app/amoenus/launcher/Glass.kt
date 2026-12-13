@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -63,7 +64,7 @@ object Glass {
     val Glow = Color(0xFF9FE4FF)
     /** Grundton aller Fenster und der Favoritenleiste: Graphit. */
     val Graphite = Color(0xFF2A2C30)
-    val Line = Color.White.copy(alpha = 0.16f)
+    val Line = Color(0xFF24304A)
     val TextDim = Color.White.copy(alpha = 0.72f)
     val PlexOrange = Color(0xFFE5A00D)
 
@@ -81,10 +82,10 @@ object Glass {
  * Fläche für Fenster auf einem eigenen, festen Hintergrund (z. B. Willkommensbildschirm über „Gletscher“):
  * dunkles Graphit. Alle Fenster über der Startseite nutzen dagegen [glass] (Mattglas).
  */
+@Suppress("UNUSED_PARAMETER")
 fun Modifier.window(shape: Shape, opaque: Float = 0.90f): Modifier = this
     .clip(shape)
-    .background(Glass.Graphite.copy(alpha = opaque))
-    .border(1.dp, Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.30f), Color.White.copy(alpha = 0.07f))), shape)
+    .background(Pop.Bg)
 
 /** Heller Schleier für den Knopf „Aktualisieren“ auf der Startseite. */
 fun Modifier.frostVeil(on: Boolean): Modifier = if (!on) this else drawBehind {
@@ -92,8 +93,6 @@ fun Modifier.frostVeil(on: Boolean): Modifier = if (!on) this else drawBehind {
 }
 
 /** Ausgewählte Zeile auf Mattglas: fast weiß mit dunkler Schrift. */
-private val RowFocused = Color(0xFFF2F3F5)
-private val RowFocusedText = Color(0xFF16181C)
 
 /**
  * „Lupe“ (intern waterdrop): Glanz von oben, Schatten nach unten, leichte Wölbung und etwas größer.
@@ -150,22 +149,19 @@ fun GlassRow(
         modifier = modifier.fillMaxWidth().okKeys(onClick, onLongClick),
         shape = ClickableSurfaceDefaults.shape(shape),
         colors = ClickableSurfaceDefaults.colors(
-            // Mattglas: durchscheinende Zeile; ausgewählt fast weiß mit dunkler Schrift
-            containerColor = Color.White.copy(alpha = 0.11f),
+            // Wie die Fenster im Player: Zeile ohne eigenen Kasten, Auswahl = helle Kapsel mit dunkler Schrift
+            containerColor = Color.Transparent,
             contentColor = Color.White,
-            focusedContainerColor = RowFocused.copy(alpha = 0.95f),
-            focusedContentColor = RowFocusedText,
-            pressedContainerColor = RowFocused.copy(alpha = 0.80f),
-            pressedContentColor = RowFocusedText,
-            disabledContainerColor = Color.White.copy(alpha = 0.05f),
-            disabledContentColor = Color.White.copy(alpha = 0.4f),
+            focusedContainerColor = Pop.Focus,
+            focusedContentColor = Pop.FocusText,
+            pressedContainerColor = Pop.Focus.copy(alpha = 0.85f),
+            pressedContentColor = Pop.FocusText,
+            disabledContainerColor = Color.Transparent,
+            disabledContentColor = Pop.Off,
         ),
-        border = ClickableSurfaceDefaults.border(
-            border = Border(BorderStroke(1.dp, Color.White.copy(alpha = 0.16f)), shape = shape),
-            focusedBorder = Border(BorderStroke(1.dp, Color.White), shape = shape),
-        ),
-        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.02f),
-        glow = ClickableSurfaceDefaults.glow(focusedGlow = Glow(Color.White.copy(alpha = 0.30f), 8.dp)),
+        border = ClickableSurfaceDefaults.border(),
+        scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
+        glow = ClickableSurfaceDefaults.glow(),
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -179,12 +175,12 @@ fun GlassRow(
                 Column {
                     // Schrift wie im Launcher (Abstand 0,5) – fest gesetzt, damit die Fenster der Mediatheken und des
                     // Players genauso aussehen; enge Zeilen, falls ein langer Text umbricht
-                    Text(title, fontSize = Glass.RowTitle, fontWeight = FontWeight.Medium, letterSpacing = 0.5.sp, lineHeight = 15.sp,
+                    Text(title, fontFamily = Figtree, fontSize = Glass.RowTitle, fontWeight = FontWeight.Medium, lineHeight = 15.sp,
                         onTextLayout = { r -> TextFit.log?.let { if (r.lineCount > 1) it += title } })
-                    if (subtitle != null) Text(subtitle, fontSize = Glass.RowSub, color = LocalContentColor.current.copy(alpha = 0.68f), lineHeight = 11.sp)
+                    if (subtitle != null) Text(subtitle, fontFamily = Figtree, fontSize = Glass.RowSub, color = LocalContentColor.current.copy(alpha = 0.68f), lineHeight = 11.sp)
                 }
             }
-            if (value != null) Text(value, fontSize = Glass.RowValue, color = LocalContentColor.current.copy(alpha = 0.68f),
+            if (value != null) Text(value, fontFamily = Figtree, fontSize = Glass.RowValue, color = LocalContentColor.current.copy(alpha = 0.68f),
                 onTextLayout = { r -> TextFit.log?.let { if (r.lineCount > 1 || r.hasVisualOverflow) it += "$title → $value" } })
             trailing?.invoke(this)
             if (chevron) Icon(Icons.Filled.ChevronRight, contentDescription = null, modifier = Modifier.padding(start = 4.dp).size(17.dp))
@@ -198,7 +194,11 @@ fun IconBox(icon: ImageVector, size: Dp = Glass.IconBox) {
         Modifier.size(size).clip(RoundedCornerShape(8.dp)).background(LocalContentColor.current.copy(alpha = 0.12f)),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(icon, contentDescription = null, tint = LocalContentColor.current, modifier = Modifier.size(Glass.IconSize))
+        // Feine Symbole mit kleinem Akzent in der Häkchen-Farbe (auf der hellen Kapsel dunkles Gold), sonst Material
+        val c = LocalContentColor.current
+        val glyph = launcherGlyph(icon)
+        if (glyph != null) MediaIcon(glyph, c, Modifier.size(Glass.IconSize + 2.dp), accent = if (c.luminance() > 0.5f) Pop.Gold else Color(0xFF9A6B00))
+        else Icon(icon, contentDescription = null, tint = c, modifier = Modifier.size(Glass.IconSize))
     }
 }
 
@@ -207,32 +207,22 @@ fun GlassDivider(modifier: Modifier = Modifier) {
     Box(modifier.fillMaxWidth().padding(vertical = 7.dp).height(1.dp).background(Glass.Line))
 }
 
-/** Schalter: aus = heller Knopf links, an = dunkler Knopf rechts auf weißer Bahn. */
+/** Schalter wie im Player: an = Häkchen (gold; auf der hellen Kapsel dunkel), aus = nichts. */
 @Composable
 fun GlassSwitch(on: Boolean) {
-    // folgt der Schriftfarbe: auf heller (ausgewählter) Zeile dunkel, sonst hell
     val c = LocalContentColor.current
-    val inv = if (c.luminance() > 0.5f) Color(0xFF101418) else Color.White
-    Box(
-        Modifier
-            .size(width = 35.dp, height = 20.dp)
-            .clip(RoundedCornerShape(10.dp))
-            .background(if (on) c.copy(alpha = 0.92f) else c.copy(alpha = 0.22f))
-            .padding(3.dp),
-        contentAlignment = if (on) Alignment.CenterEnd else Alignment.CenterStart,
-    ) {
-        Box(Modifier.size(14.dp).clip(RoundedCornerShape(7.dp)).background(if (on) inv else c.copy(alpha = 0.9f)))
+    val tint = if (c.luminance() > 0.5f) Pop.Gold else c
+    Box(Modifier.size(22.dp), contentAlignment = Alignment.Center) {
+        if (on) Icon(Icons.Filled.Check, contentDescription = null, tint = tint, modifier = Modifier.size(20.dp))
     }
 }
 
-/** Auswahlkreis für Listen mit einer Auswahl. */
+/** Aktive Auswahl wie im Player: Häkchen rechts. */
 @Composable
-fun RadioDot(selected: Boolean) {
-    Box(
-        Modifier.size(18.dp).border(2.dp, LocalContentColor.current, RoundedCornerShape(9.dp)).padding(4.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        if (selected) Box(Modifier.fillMaxSize().clip(RoundedCornerShape(5.dp)).background(LocalContentColor.current))
+fun CheckMark(selected: Boolean) {
+    Box(Modifier.size(22.dp), contentAlignment = Alignment.Center) {
+        val c = LocalContentColor.current
+        if (selected) Icon(Icons.Filled.Check, contentDescription = null, tint = if (c.luminance() > 0.5f) Pop.Gold else c, modifier = Modifier.size(20.dp))
     }
 }
 

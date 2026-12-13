@@ -30,7 +30,6 @@ import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material.icons.outlined.CalendarToday
 import androidx.compose.material.icons.outlined.Cloud
-import androidx.compose.material.icons.outlined.Speaker
 import androidx.compose.material.icons.outlined.Contrast
 import androidx.compose.material.icons.outlined.Group
 import androidx.compose.material.icons.outlined.Image
@@ -38,22 +37,22 @@ import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.automirrored.outlined.Input
 import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.Apps
-import androidx.compose.material.icons.outlined.SkipNext
 import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.PlayCircleOutline
 import androidx.compose.material.icons.outlined.Place
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.Tv
 import androidx.compose.material.icons.outlined.SpaceDashboard
 import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.material.icons.outlined.Thermostat
 import androidx.compose.material.icons.outlined.TipsAndUpdates
 import androidx.compose.material.icons.outlined.ViewCarousel
-import androidx.compose.material.icons.outlined.VideoLibrary
 import androidx.compose.material.icons.outlined.ZoomIn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -94,7 +93,7 @@ enum class Panel(val parentName: String?) {
     StatusBar("Interface"), Language("Settings"),
     AppsDesign("Interface"), PlexChannels("InterfaceApps"), PlexConnect("PlexChannels"), PlayerApps("InterfaceApps"),
     Info("Settings"), Users("Settings"), UserSwitch("Users"), UserCreate("Users"), UserManage("Users"), UserEdit("UserManage"), UserMenu(null),
-    HomeButton("Settings"), Apps("Settings"), AllApps(null), Inputs(null);
+    System("Settings"), HomeButton("System"), Apps("Settings"), AllApps(null), Inputs(null);
 
     val parent: Panel get() = parentName?.let { valueOf(it) } ?: None
 }
@@ -178,7 +177,7 @@ fun GlassPanel(title: String, content: @Composable () -> Unit) {
                 }
                 .panelKeys(back),
         ) {
-            Text(title, fontSize = Glass.TitleSize, fontWeight = FontWeight.Bold, color = Color.White, modifier = Modifier.padding(start = 4.dp),
+            Text(title, fontFamily = Figtree, fontSize = Glass.TitleSize, fontWeight = FontWeight.SemiBold, color = Color.White, modifier = Modifier.padding(start = 4.dp),
                 style = androidx.compose.ui.text.TextStyle(shadow = androidx.compose.ui.graphics.Shadow(Color.Black.copy(alpha = 0.6f), androidx.compose.ui.geometry.Offset(0f, 2f), 10f)))
             GlassDivider(Modifier.padding(top = 4.dp, bottom = 4.dp))
             content()
@@ -206,7 +205,7 @@ private fun ToggleRow(title: String, toggle: LauncherState.Toggle, modifier: Mod
 
 @Composable
 private fun RadioRow(title: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier, subtitle: String? = null) {
-    GlassRow(title, onClick, modifier, leading = { RadioDot(selected) }, subtitle = subtitle)
+    GlassRow(title, onClick, modifier, subtitle = subtitle, trailing = { CheckMark(selected) })
 }
 
 @Composable
@@ -234,13 +233,30 @@ fun SettingsPanel(
                 GlassRow(tr("Benutzer"), { onOpen(Panel.Users) }, icon = Icons.Outlined.Group,
                     value = Profiles.active?.firstName, chevron = true)
             }
-            item { GlassRow(tr("Sprache"), { onOpen(Panel.Language) }, icon = Icons.Outlined.Language, value = I18n.name(), chevron = true) }
+            item { GlassRow(tr("Sprache"), { onOpen(Panel.Language) }, icon = Icons.Outlined.Language, value = if (I18n.followSystem) tr("Wie Fernseher") else I18n.name(), chevron = true) }
             item { GlassDivider() }
-            item { GlassRow(tr("Geräteeinstellungen"), onSystemSettings, icon = Icons.Outlined.Settings) }
+            // Home-Taste und Android-Einstellungen zusammen in einem Untermenü
+            item { GlassRow(tr("System und Home-Taste"), { onOpen(Panel.System) }, icon = Icons.Outlined.Settings, chevron = true) }
             item { GlassRow(tr("Info"), { onOpen(Panel.Info) }, icon = Icons.Outlined.Info, subtitle = tr("Über Amoenus"), chevron = true) }
             item {
                 Text("Amoenus Launcher $versionName  ·  Lutor", style = MaterialTheme.typography.bodySmall, color = Glass.TextDim, modifier = Modifier.padding(start = 8.dp, top = 6.dp))
             }
+        }
+    }
+}
+
+/** Untermenü „System und Home-Taste“: Home-Taste (Häkchen = aktiv) und die Einstellungen des Fernsehers. */
+@Composable
+fun SystemPanel(homeButtonReady: Boolean, onOpen: (Panel) -> Unit, onSystemSettings: () -> Unit) {
+    val first = rememberFirstFocus()
+    GlassPanel(tr("System und Home-Taste")) {
+        PanelList {
+            item {
+                GlassRow(tr("Home-Taste"), { onOpen(Panel.HomeButton) }, Modifier.focusRequester(first), icon = Icons.Filled.Home,
+                    subtitle = if (homeButtonReady) tr("Home-Taste öffnet Amoenus") else tr("Home-Taste öffnet den Original-Launcher"),
+                    trailing = { CheckMark(homeButtonReady) })
+            }
+            item { GlassRow(tr("Systemeinstellungen"), onSystemSettings, icon = Icons.Outlined.Tv, subtitle = tr("Einstellungen des Fernsehers")) }
         }
     }
 }
@@ -250,10 +266,16 @@ fun LanguagePanel() {
     val first = rememberFirstFocus()
     GlassPanel(tr("Sprache")) {
         PanelList {
+            // Wie Fernseher: folgt der Sprache des Fernsehers (falls übersetzt, sonst Englisch)
+            item {
+                RadioRow(tr("Wie Fernseher"), selected = I18n.followSystem, onClick = { I18n.chooseSystem() },
+                    modifier = if (I18n.followSystem) Modifier.focusRequester(first) else Modifier, subtitle = I18n.name(I18n.systemLanguage()))
+            }
+            item { GlassDivider() }
             I18n.LANGUAGES.forEach { (code, name, en) ->
                 item {
-                    RadioRow(name, selected = code == I18n.lang, onClick = { I18n.choose(code) },
-                        modifier = if (code == I18n.lang) Modifier.focusRequester(first) else Modifier, subtitle = en)
+                    RadioRow(name, selected = !I18n.followSystem && code == I18n.lang, onClick = { I18n.choose(code) },
+                        modifier = if (!I18n.followSystem && code == I18n.lang) Modifier.focusRequester(first) else Modifier, subtitle = en)
                 }
             }
         }
@@ -422,11 +444,14 @@ fun PlayerAppsPanel() {
 
 /** Fenster in der Mitte (Dialoge) – Mattglas wie alle anderen. */
 @Composable
-fun CenterWindow(width: androidx.compose.ui.unit.Dp, scrim: Boolean = true, focusable: Boolean = true, content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
+fun CenterWindow(width: androidx.compose.ui.unit.Dp, scrim: Boolean = true, focusable: Boolean = true,
+                 top: androidx.compose.ui.unit.Dp? = null, content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
     val back = LocalPanelBack.current
-    Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = if (scrim) 0.45f else 0.25f)), contentAlignment = Alignment.Center) {
+    // top: Fenster oben statt mittig (z. B. mit Eingabefeldern, damit die Bildschirmtastatur darunter Platz hat)
+    Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = if (scrim) 0.45f else 0.25f)),
+        contentAlignment = if (top != null) Alignment.TopCenter else Alignment.Center) {
         Column(
-            Modifier.width(width).glass(RoundedCornerShape(22.dp)).padding(16.dp)
+            Modifier.padding(top = top ?: 0.dp).width(width).glass(RoundedCornerShape(22.dp)).padding(16.dp)
                 .blockEnter(!focusable)
                 .panelKeys(back, holdFocus = focusable),
             content = content,
@@ -542,6 +567,12 @@ fun InputsPanel(onOpenInput: (String) -> Unit) {
 
 @Composable
 fun HomeButtonPanel(isDefault: Boolean, serviceOn: Boolean, onOpenAccessibility: () -> Unit) {
+    // Vor dem Einschalten: deutlicher Hinweis mit Zustimmung (Richtlinie von Google Play für Bedienungshilfen)
+    var disclosure by remember { mutableStateOf(false) }
+    if (disclosure) {
+        HomeButtonDisclosure(onAccept = { disclosure = false; onOpenAccessibility() }, onDecline = { disclosure = false })
+        return
+    }
     val first = rememberFirstFocus()
     GlassPanel(tr("Home-Taste")) {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.padding(top = 8.dp)) {
@@ -555,21 +586,40 @@ fun HomeButtonPanel(isDefault: Boolean, serviceOn: Boolean, onOpenAccessibility:
                 color = if (isDefault || serviceOn) Color(0xFF8BE0B0) else Color(0xFFFFC37A),
             )
             GlassRow(
-                tr("Bedienungshilfe „Amoenus Home-Taste“"), onOpenAccessibility, Modifier.focusRequester(first),
+                tr("Bedienungshilfe „Amoenus Home-Taste“"), { if (serviceOn) onOpenAccessibility() else disclosure = true }, Modifier.focusRequester(first),
                 subtitle = if (serviceOn) tr("Ein") else tr("Aus. Auswählen öffnet die Bedienungshilfen (falls vorhanden)."),
                 trailing = { GlassSwitch(serviceOn) },
             )
             Text(
-                tr("Manche Boxen (z. B. Xiaomi Mi Box) haben keine Seite für Bedienungshilfen. ") +
-                    tr("Dann einmalig vom Computer per ADB einschalten:"),
+                tr("Ein- und ausschalten kannst du sie jederzeit in den Geräteeinstellungen unter „Bedienungshilfen“ → „Amoenus Home-Taste“."),
                 style = MaterialTheme.typography.bodyMedium, color = Glass.TextDim, modifier = Modifier.padding(top = 6.dp),
             )
-            Text(
-                "adb shell settings put secure enabled_accessibility_services app.amoenus.launcher/app.amoenus.launcher.HomeButtonService\n" +
-                    "adb shell settings put secure accessibility_enabled 1",
-                style = MaterialTheme.typography.bodySmall, color = Color.White,
-                modifier = Modifier.background(Color.Black.copy(alpha = 0.35f), RoundedCornerShape(12.dp)).padding(12.dp),
-            )
+        }
+    }
+}
+
+/** Hinweis vor dem Einschalten der Bedienungshilfe: was sie tut, was sie nicht tut, Zustimmung oder Ablehnung. */
+@Composable
+private fun HomeButtonDisclosure(onAccept: () -> Unit, onDecline: () -> Unit) {
+    val first = rememberFirstFocus()
+    CompositionLocalProvider(LocalPanelBack provides onDecline) {
+        CenterWindow(width = 520.dp) {
+            Text(tr("Bedienungshilfe für die Home-Taste"), fontSize = 17.sp, fontWeight = FontWeight.Bold, color = Color.White)
+            GlassDivider(Modifier.padding(top = 6.dp, bottom = 10.dp))
+            listOf(
+                "Amoenus nutzt die Bedienungshilfen von Android (Accessibility Service), damit die Home-Taste der Fernbedienung Amoenus öffnet – auch auf Geräten, bei denen man den Standard-Launcher nicht ändern kann.",
+                "Dafür erkennt der Dienst nur die Home-Taste und die „Alle Apps“-Taste sowie, ob gerade der Original-Launcher im Vordergrund ist.",
+                "Er liest keine Bildschirminhalte und keine anderen Tasten oder Eingaben. Es wird nichts gespeichert und nichts weitergegeben.",
+                "Die Funktion ist freiwillig. Du kannst sie in den Bedienungshilfen jederzeit wieder ausschalten.",
+            ).forEach { t ->
+                Text(tr(t), fontSize = 10.5.sp, color = Color.White.copy(alpha = 0.88f), lineHeight = 15.sp, modifier = Modifier.padding(bottom = 7.dp))
+            }
+            Text(tr("Nach „Zustimmen“ öffnen sich die Einstellungen. Dort unter „Bedienungshilfen“ „Amoenus Home-Taste“ einschalten."),
+                fontSize = 9.5.sp, color = Glass.TextDim, lineHeight = 14.sp, modifier = Modifier.padding(top = 2.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(top = 14.dp).align(Alignment.CenterHorizontally)) {
+                GlassButton(tr("Ablehnen"), onDecline)
+                GlassButton(tr("Zustimmen"), onAccept, Modifier.focusRequester(first), primary = true)
+            }
         }
     }
 }

@@ -1,0 +1,4 @@
+<resources>
+    <string name="home_service_label">Amoenus Home-Taste</string>
+    <string name="home_service_description">Freiwillig. Sorgt dafür, dass die Home-Taste der Fernbedienung den Amoenus Launcher öffnet – auf Geräten, bei denen man den Standard-Launcher nicht ändern kann. Der Dienst erkennt nur die Home- und die „Alle Apps“-Taste und ob der Original-Launcher im Vordergrund ist. Er liest keine Bildschirminhalte und keine anderen Eingaben, nichts wird gespeichert oder weitergegeben. Du kannst ihn hier jederzeit ausschalten.</string>
+</resources>

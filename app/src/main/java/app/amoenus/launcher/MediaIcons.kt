@@ -25,7 +25,11 @@ enum class MediaGlyph { Home, Search, Watchlist, History, Movies, Shows,
     /** Play Me: USB-Laufwerk (Stamm mit Pfeil orange), Netzwerkfreigabe (Lämpchen orange), Hinzufügen (oben und rechts orange). */
     Usb, Server, Plus,
     /** Kachel „Plex Player“: Bildstapel mit orangem Play-Dreieck. */
-    PlexPlayer }
+    PlexPlayer,
+    /** Player-Leiste: zum Anfang, nächste Folge, Untertitel, Ton; Mitte: Pause, Play – jeweils mit kleinem Akzent. */
+    SkipBack, SkipNext, Subtitles, Audio, Pause, Play,
+    /** Symbole der Launcher-Fenster (fein, mit kleinem Akzent). */
+    LApps, LSpaceDashboard, LGroup, LLanguage, LHome, LSettings, LInfo, LPlace, LLock, LLockOpen, LImage, LDelete, LCloud, LZoomIn, LViewCarousel, LTipsAndUpdates, LThermostat, LSwapHoriz, LStarBorder, LSkipNext, LSchedule, LPowerSettingsNew, LPlayCircleOutline, LPersonAdd, LManageAccounts, LEdit, LDownload, LContrast, LCalendarToday, LFolder, LWifi, LRefresh, LInput, LLogout, LOpenInNew, LMic, LTv }
 
 private sealed interface GlyphOp
 private class StrokeOp(val d: String, val accent: Boolean, val width: Float) : GlyphOp
@@ -120,6 +124,179 @@ private fun ops(g: MediaGlyph): List<GlyphOp> = when (g) {
         StrokeOp("M4 19 A28 28 0 0 1 44 19 M11 26.5 A18.5 18.5 0 0 1 37 26.5 M17.5 33 A9 9 0 0 1 30.5 33", false, 3.6f),
         StrokeOp("M8 6 L40 42", true, 3.6f),
     )
+    MediaGlyph.SkipBack -> listOf(
+        StrokeOp("M38 11 L17 24 L38 37 Z", false, 3f),
+        StrokeOp("M11 11 V37", true, 3.4f),
+    )
+    MediaGlyph.SkipNext -> listOf(
+        StrokeOp("M10 11 L31 24 L10 37 Z", false, 3f),
+        StrokeOp("M37 11 V37", true, 3.4f),
+    )
+    MediaGlyph.Subtitles -> listOf(
+        StrokeOp("M9 10 H39 A5 5 0 0 1 44 15 V33 A5 5 0 0 1 39 38 H9 A5 5 0 0 1 4 33 V15 A5 5 0 0 1 9 10 Z", false, 3f),
+        StrokeOp("M11 25 H22 M27 25 H37", true, 3f),
+        StrokeOp("M11 31 H31", false, 3f),
+    )
+    MediaGlyph.Audio -> listOf(
+        StrokeOp("M5 19 H12 L22 11 V37 L12 29 H5 Z", false, 3f),
+        StrokeOp("M29 18.5 A7.5 7.5 0 0 1 29 29.5 M34 13 A15 15 0 0 1 34 35", true, 3f),
+    )
+    MediaGlyph.Pause -> listOf(
+        StrokeOp("M17 11 V37", false, 4.2f),
+        StrokeOp("M31 11 V37", true, 4.2f),
+    )
+    MediaGlyph.Play -> listOf(
+        FillOp("M15 9 L39 24 L15 39 Z"),
+    )
+    MediaGlyph.LApps -> listOf(
+        StrokeOp("M 8 8 h 12 v 12 H 8 z M 28 8 h 12 v 12 h -12 z M 8 28 h 12 v 12 H 8 z", false, 3.4f),
+        StrokeOp("M 28 28 h 12 v 12 h -12 z", true, 3.4f),
+    )
+    MediaGlyph.LSpaceDashboard -> listOf(
+        StrokeOp("M 6 8 h 36 v 32 H 6 z M 20 18 v 22", false, 3.4f),
+        StrokeOp("M 6 18 h 36", true, 3.4f),
+    )
+    MediaGlyph.LGroup -> listOf(
+        StrokeOp("M 25 16 a 7 7 0 1 1 -14 0 a 7 7 0 1 1 14 0 z M 6 40 c 0 -7 5.4 -12 12 -12 s 12 5 12 12", false, 3.4f),
+        StrokeOp("M 32 11 a 6 6 0 0 1 0 11 M 36 28 c 4 1.6 6 5.6 6 12", true, 3.4f),
+    )
+    MediaGlyph.LLanguage -> listOf(
+        StrokeOp("M 42 24 a 18 18 0 1 1 -36 0 a 18 18 0 1 1 36 0 z M 24 6 c 5 5 7 11 7 18 s -2 13 -7 18 M 24 6 c -5 5 -7 11 -7 18 s 2 13 7 18", false, 3.4f),
+        StrokeOp("M 6 24 h 36", true, 3.4f),
+    )
+    MediaGlyph.LHome -> listOf(
+        StrokeOp("M 8 22 l 16 -12 16 12 v 18 H 8 z", false, 3.4f),
+        StrokeOp("M 20 40 v -10 h 8 v 10", true, 3.4f),
+    )
+    MediaGlyph.LSettings -> listOf(
+        StrokeOp("M 24 6 v 5 M 24 37 V 42 M 6 24 h 5 M 37 24 H 42 M 11.2 11.2 l 3.6 3.6 M 33.2 33.2 l 3.6 3.6 M 11.2 36.8 l 3.6 -3.6 M 33.2 14.8 l 3.6 -3.6", false, 3.4f),
+        StrokeOp("M 30 24 a 6 6 0 1 1 -12 0 a 6 6 0 1 1 12 0 z", true, 3.4f),
+    )
+    MediaGlyph.LInfo -> listOf(
+        StrokeOp("M 42 24 a 18 18 0 1 1 -36 0 a 18 18 0 1 1 36 0 z M 24 22 v 12", false, 3.4f),
+        StrokeOp("M 24 15 v 0.4", true, 3.4f),
+    )
+    MediaGlyph.LPlace -> listOf(
+        StrokeOp("M 24 42 s -14 -12.4 -14 -23 a 14 14 0 0 1 28 0 C 38 29.6 24 42 24 42 z", false, 3.4f),
+        StrokeOp("M 29 19 a 5 5 0 1 1 -10 0 a 5 5 0 1 1 10 0 z", true, 3.4f),
+    )
+    MediaGlyph.LLock -> listOf(
+        StrokeOp("M 10 22 h 28 v 20 H 10 z", false, 3.4f),
+        StrokeOp("M 16 22 V 15 a 8 8 0 0 1 16 0 V 22", true, 3.4f),
+    )
+    MediaGlyph.LLockOpen -> listOf(
+        StrokeOp("M 10 22 h 28 v 20 H 10 z", false, 3.4f),
+        StrokeOp("M 16 22 V 15 a 8 8 0 0 1 15.6 -2.4", true, 3.4f),
+    )
+    MediaGlyph.LImage -> listOf(
+        StrokeOp("M 6 10 h 36 v 28 H 6 z M 6 34 l 10 -10 8 8 6 -6 12 12", false, 3.4f),
+        StrokeOp("M 35 17 a 3 3 0 1 1 -6 0 a 3 3 0 1 1 6 0 z", true, 3.4f),
+    )
+    MediaGlyph.LDelete -> listOf(
+        StrokeOp("M 12 14 l 2 26 h 20 l 2 -26 M 20 22 v 10 M 28 22 v 10", false, 3.4f),
+        StrokeOp("M 8 14 h 32 M 18 14 V 8 h 12 v 6", true, 3.4f),
+    )
+    MediaGlyph.LCloud -> listOf(
+        StrokeOp("M 14 36 h 20 a 8 8 0 0 0 1.2 -16 A 12 12 0 0 0 12.4 22 7 7 0 0 0 14 36 z", false, 3.4f),
+        StrokeOp("M 18 42 h 12", true, 3.4f),
+    )
+    MediaGlyph.LZoomIn -> listOf(
+        StrokeOp("M 34 21 a 13 13 0 1 1 -26 0 a 13 13 0 1 1 26 0 z M 16 21 h 10 M 21 16 v 10", false, 3.4f),
+        StrokeOp("M 31 31 L 42 42", true, 3.4f),
+    )
+    MediaGlyph.LViewCarousel -> listOf(
+        StrokeOp("M 14 10 h 20 v 28 H 14 z", false, 3.4f),
+        StrokeOp("M 6 14 v 20 M 42 14 v 20", true, 3.4f),
+    )
+    MediaGlyph.LTipsAndUpdates -> listOf(
+        StrokeOp("M 18 36 h 12 M 20 42 h 8 M 24 6 a 12 12 0 0 0 -7 21.8 V 32 h 14 v -4.2 A 12 12 0 0 0 24 6 z", false, 3.4f),
+        StrokeOp("M 40 8 l -3 3 M 43 18 H 39", true, 3.4f),
+    )
+    MediaGlyph.LThermostat -> listOf(
+        StrokeOp("M 20 29 V 10 a 4 4 0 0 1 8 0 v 19", false, 3.4f),
+        StrokeOp("M 31 35 a 7 7 0 1 1 -14 0 c 0 -2.4 1.2 -4.6 3 -5.8 h 8 c 1.8 1.2 3 3.4 3 5.8 z", true, 3.4f),
+    )
+    MediaGlyph.LSwapHoriz -> listOf(
+        StrokeOp("M 8 16 h 30 M 32 10 l 6 6 -6 6", false, 3.4f),
+        StrokeOp("M 40 32 H 10 M 16 26 l -6 6 6 6", true, 3.4f),
+    )
+    MediaGlyph.LStarBorder -> listOf(
+        StrokeOp("M 24 7 l 5.2 10.6 11.8 1.8 -8.6 8.2 2 11.6 L 24 33.8 l -10.4 5.4 2 -11.6 L 7 19.4 l 11.8 -1.8 z", false, 3.4f),
+        StrokeOp("M 24 22 v 4", true, 3.4f),
+    )
+    MediaGlyph.LSkipNext -> listOf(
+        StrokeOp("M 10 11 l 21 13 L 10 37 z", false, 3.4f),
+        StrokeOp("M 37 11 v 26", true, 3.4f),
+    )
+    MediaGlyph.LSchedule -> listOf(
+        StrokeOp("M 42 24 a 18 18 0 1 1 -36 0 a 18 18 0 1 1 36 0 z", false, 3.4f),
+        StrokeOp("M 24 14 v 10 l 7 4", true, 3.4f),
+    )
+    MediaGlyph.LPowerSettingsNew -> listOf(
+        StrokeOp("M 14.2 13.2 a 16 16 0 1 0 19.6 0", false, 3.4f),
+        StrokeOp("M 24 6 v 16", true, 3.4f),
+    )
+    MediaGlyph.LPlayCircleOutline -> listOf(
+        StrokeOp("M 42 24 a 18 18 0 1 1 -36 0 a 18 18 0 1 1 36 0 z", false, 3.4f),
+        StrokeOp("M 20 17 l 11 7 -11 7 z", true, 3.4f),
+    )
+    MediaGlyph.LPersonAdd -> listOf(
+        StrokeOp("M 26 16 a 7 7 0 1 1 -14 0 a 7 7 0 1 1 14 0 z M 6 40 c 0 -7 5.4 -12 13 -12 s 13 5 13 12", false, 3.4f),
+        StrokeOp("M 38 16 v 12 M 32 22 h 12", true, 3.4f),
+    )
+    MediaGlyph.LManageAccounts -> listOf(
+        StrokeOp("M 26 16 a 7 7 0 1 1 -14 0 a 7 7 0 1 1 14 0 z M 6 40 c 0 -7 5.4 -12 13 -12 2.4 0 4.6 0.6 6.4 1.6", false, 3.4f),
+        StrokeOp("M 42 35 a 5 5 0 1 1 -10 0 a 5 5 0 1 1 10 0 z", true, 3.4f),
+    )
+    MediaGlyph.LEdit -> listOf(
+        StrokeOp("M 8 40 l 2 -8 L 31 11 l 6 6 L 16 38 z", false, 3.4f),
+        StrokeOp("M 27 15 l 6 6", true, 3.4f),
+    )
+    MediaGlyph.LDownload -> listOf(
+        StrokeOp("M 8 30 v 8 h 32 v -8", false, 3.4f),
+        StrokeOp("M 24 8 v 22 M 16 22 l 8 8 8 -8", true, 3.4f),
+    )
+    MediaGlyph.LContrast -> listOf(
+        StrokeOp("M 42 24 a 18 18 0 1 1 -36 0 a 18 18 0 1 1 36 0 z", false, 3.4f),
+        StrokeOp("M 24 6 v 36 M 24 14 h 8 M 24 22 h 10 M 24 30 h 8", true, 3.4f),
+    )
+    MediaGlyph.LCalendarToday -> listOf(
+        StrokeOp("M 8 12 h 32 v 28 H 8 z M 16 6 v 8 M 32 6 v 8", false, 3.4f),
+        StrokeOp("M 8 20 h 32", true, 3.4f),
+    )
+    MediaGlyph.LFolder -> listOf(
+        StrokeOp("M 6 14 h 36 v 24 H 6 z", false, 3.4f),
+        StrokeOp("M 6 14 V 10 h 14 l 4 4", true, 3.4f),
+    )
+    MediaGlyph.LWifi -> listOf(
+        StrokeOp("M 4 19 a 28 28 0 0 1 40 0 M 17.6 33 a 9.2 9.2 0 0 1 12.8 0", false, 3.4f),
+        StrokeOp("M 11 26.4 a 18.6 18.6 0 0 1 26 0", true, 3.4f),
+        StrokeOp("M 24 40 v 0.4", false, 3.4f),
+    )
+    MediaGlyph.LRefresh -> listOf(
+        StrokeOp("M 40 24 a 16 16 0 1 1 -4.6 -11.4", false, 3.4f),
+        StrokeOp("M 40 8 v 9 h -9", true, 3.4f),
+    )
+    MediaGlyph.LInput -> listOf(
+        StrokeOp("M 20 8 h 18 v 32 h -18", false, 3.4f),
+        StrokeOp("M 6 24 h 22 M 22 17 l 7 7 -7 7", true, 3.4f),
+    )
+    MediaGlyph.LLogout -> listOf(
+        StrokeOp("M 28 8 H 10 v 32 h 18", false, 3.4f),
+        StrokeOp("M 20 24 h 22 M 35 17 L 42 24 l -7 7", true, 3.4f),
+    )
+    MediaGlyph.LOpenInNew -> listOf(
+        StrokeOp("M 38 26 v 14 H 8 V 10 h 14", false, 3.4f),
+        StrokeOp("M 28 8 h 12 v 12 M 40 8 l -18 18", true, 3.4f),
+    )
+    MediaGlyph.LMic -> listOf(
+        StrokeOp("M 18 11 a 6 6 0 0 1 12 0 V 24 a 6 6 0 0 1 -12 0 z M 11 22 a 13 13 0 0 0 26 0", false, 3.4f),
+        StrokeOp("M 24 35 v 6 M 17 42 h 14", true, 3.4f),
+    )
+    MediaGlyph.LTv -> listOf(
+        StrokeOp("M6 10 H42 V34 H6 Z M18 42 H30 M24 34 V42", false, 3.4f),
+        StrokeOp("M28.4 22 A4.4 4.4 0 1 1 19.6 22 A4.4 4.4 0 1 1 28.4 22 Z", true, 3.4f),
+    )
     MediaGlyph.Shows -> listOf(
         StrokeOp("M11 12 H37 A5 5 0 0 1 42 17 V31 A5 5 0 0 1 37 36 H11 A5 5 0 0 1 6 31 V17 A5 5 0 0 1 11 12 Z", false, 3f),
         StrokeOp("M18 42 H30", false, 3f),
@@ -131,7 +308,7 @@ private fun ops(g: MediaGlyph): List<GlyphOp> = when (g) {
 
 /** Zeichnet ein Menü-Symbol: [base] für den Umriss (weiß bzw. dunkel im Fokus), Orange für den Akzent. */
 @Composable
-fun MediaIcon(glyph: MediaGlyph, base: Color, modifier: Modifier, accent: Color = MediaUi.Orange) {
+fun MediaIcon(glyph: MediaGlyph, base: Color, modifier: Modifier, accent: Color = Pop.Gold) {
     val paths = remember(glyph) {
         ops(glyph).map { op ->
             val d = when (op) { is StrokeOp -> op.d; is FillOp -> op.d }
@@ -143,14 +320,20 @@ fun MediaIcon(glyph: MediaGlyph, base: Color, modifier: Modifier, accent: Color 
         val dx = (size.width - 48f * s) / 2; val dy = (size.height - 48f * s) / 2
         withTransform({ translate(dx, dy); scale(s, s, Offset.Zero) }) {
             for ((op, p) in paths) when (op) {
+                // Filigraner: Linien gut ein Drittel dünner als ursprünglich gezeichnet
                 is StrokeOp -> drawPath(p, if (op.accent) accent else base,
-                    style = Stroke(width = op.width, cap = StrokeCap.Round, join = StrokeJoin.Round))
+                    style = Stroke(width = op.width * 0.66f, cap = StrokeCap.Round, join = StrokeJoin.Round))
                 is FillOp -> {
                     val c = if (op.accent) accent else base
                     drawPath(p, c, style = Fill)
-                    drawPath(p, c, style = Stroke(width = 2f, join = StrokeJoin.Round))
+                    drawPath(p, c, style = Stroke(width = 1.3f, join = StrokeJoin.Round))
                 }
             }
         }
     }
 }
+
+
+/** Feines Symbol mit Akzent statt des Material-Symbols (alle Launcher-Fenster), sonst null. */
+fun launcherGlyph(icon: androidx.compose.ui.graphics.vector.ImageVector): MediaGlyph? =
+    runCatching { MediaGlyph.valueOf("L" + icon.name.substringAfterLast('.')) }.getOrNull()
