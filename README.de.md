@@ -33,6 +33,7 @@ Play Me ist eine eigene App. Sie läuft mit jedem Launcher und nutzt denselben P
 ### Player
 - mpv und Media3 (Android-Player), zuerst Direct Play
 - **Automatischer Decoder je Gerät:** „Android-Player + Zeitreparatur“, „Chip mit mpv“ oder „Software mit mpv“ wird passend zu Fernseher und Datei gewählt (z. B. Xvid/AVI, Dolby TrueHD). Eine eigene Wahl lässt sich je Ordner merken
+- **Symbole in der Leiste:** wählbare Symbole links über dem Fortschritt für Anzeigemodus, Bild, Datenfluss, Testanzeige und Decoder; das Datenfluss-Fenster sitzt unten rechts
 - **Begrenzter Puffer:** höchstens eine Minute oder 150 MB, je nachdem, was zuerst erreicht wird – schont den Speicher kleiner TV-Boxen
 - Ton-Durchleitung an AV-Receiver (Dolby Digital, Dolby Digital+ mit Atmos, DTS – je nachdem, was Fernseher und Receiver annehmen)
 - Kapitel mit Vorschaubildern, Vorspann überspringen, nächste Folge
@@ -68,7 +69,7 @@ Die APK unter [Releases](https://github.com/Lutor-pl/Play-Me/releases) laden und
 
 ```
 adb connect DEINE-TV-IP
-adb install Play-Me-1.0.67.apk
+adb install Play-Me-1.0.69.apk
 ```
 
 Ab Android 5.0 (mpv braucht Android 8).

@@ -28,6 +28,8 @@ enum class MediaGlyph { Home, Search, Watchlist, History, Movies, Shows,
     PlexPlayer,
     /** Player-Leiste: zum Anfang, nächste Folge, Untertitel, Ton; Mitte: Pause, Play – jeweils mit kleinem Akzent. */
     SkipBack, SkipNext, Subtitles, Audio, Pause, Play,
+    /** Player-Leiste links (wählbar): Anzeigemodus, Bild, Datenfluss, Testanzeige, Decoder. */
+    PFormat, PPicture, PFlow, PTest, PDecoder,
     /** Symbole der Launcher-Fenster (fein, mit kleinem Akzent). */
     LApps, LSpaceDashboard, LGroup, LLanguage, LHome, LSettings, LInfo, LPlace, LLock, LLockOpen, LImage, LDelete, LCloud, LZoomIn, LViewCarousel, LTipsAndUpdates, LThermostat, LSwapHoriz, LStarBorder, LSkipNext, LSchedule, LPowerSettingsNew, LPlayCircleOutline, LPersonAdd, LManageAccounts, LEdit, LDownload, LContrast, LCalendarToday, LFolder, LWifi, LRefresh, LInput, LLogout, LOpenInNew, LMic, LTv }
 
@@ -140,6 +142,29 @@ private fun ops(g: MediaGlyph): List<GlyphOp> = when (g) {
     MediaGlyph.Audio -> listOf(
         StrokeOp("M5 19 H12 L22 11 V37 L12 29 H5 Z", false, 3f),
         StrokeOp("M29 18.5 A7.5 7.5 0 0 1 29 29.5 M34 13 A15 15 0 0 1 34 35", true, 3f),
+    )
+    MediaGlyph.PFormat -> listOf(
+        StrokeOp("M9 11 H39 A5 5 0 0 1 44 16 V32 A5 5 0 0 1 39 37 H9 A5 5 0 0 1 4 32 V16 A5 5 0 0 1 9 11 Z", false, 3f),
+        StrokeOp("M12 22 V18 H17 M36 26 V30 H31", true, 3f),
+    )
+    MediaGlyph.PPicture -> listOf(
+        StrokeOp("M40 24 A16 16 0 1 1 8 24 A16 16 0 1 1 40 24 Z", false, 3f),
+        FillOp("M24 12 A12 12 0 0 1 24 36 Z"),
+    )
+    MediaGlyph.PFlow -> listOf(
+        StrokeOp("M5 38 H43", false, 3f),
+        StrokeOp("M6 30 L15 21 L23 27 L33 15 L42 15", false, 3f),
+        StrokeOp("M36 10 H42 V16", true, 3f),
+    )
+    MediaGlyph.PTest -> listOf(
+        StrokeOp("M8 33 A16 16 0 1 1 40 33", false, 3f),
+        StrokeOp("M24 31 L32 20", true, 3.2f),
+        FillOp("M27 31 A3 3 0 1 1 21 31 A3 3 0 1 1 27 31 Z", accent = false),
+    )
+    MediaGlyph.PDecoder -> listOf(
+        StrokeOp("M14 12 H34 A2 2 0 0 1 36 14 V34 A2 2 0 0 1 34 36 H14 A2 2 0 0 1 12 34 V14 A2 2 0 0 1 14 12 Z", false, 3f),
+        StrokeOp("M19 6 V12 M29 6 V12 M19 36 V42 M29 36 V42 M6 19 H12 M6 29 H12 M36 19 H42 M36 29 H42", false, 2.6f),
+        StrokeOp("M19 19 H29 V29 H19 Z", true, 3f),
     )
     MediaGlyph.Pause -> listOf(
         StrokeOp("M17 11 V37", false, 4.2f),

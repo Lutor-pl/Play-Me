@@ -20,8 +20,8 @@ android {
         applicationId = "app.amoenus.playme"
         minSdk = 24
         targetSdk = 36
-        versionCode = 69
-        versionName = "1.0.67"
+        versionCode = 71
+        versionName = "1.0.69"
         ndk { abiFilters += listOf("armeabi-v7a", "arm64-v8a") }
     }
     sourceSets["main"].java.srcDirs("src/main/java", "../app/src/main/java")

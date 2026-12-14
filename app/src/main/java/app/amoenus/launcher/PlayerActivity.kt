@@ -20,6 +20,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.focusGroup
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
@@ -367,9 +368,13 @@ class PlayerActivity : ComponentActivity() {
         }
     }
 
-    private enum class Menu { None, Settings, Audio, Subtitles, Quality, Format, Picture, Sync, Engine, DecoderInfo }
+    private enum class Menu { None, Settings, Audio, Subtitles, Quality, Format, Picture, Sync, Engine, DecoderInfo, BarIcons }
     /** Symbol in der Leiste, über dem ein Menü aufgeht (rechte Kante bündig). */
     private enum class Anchor { Subtitles, Audio, Settings }
+
+    /** Bild-Regler nur, wenn der Decoder es kann – und nicht bei 4K mit mpv: dort müsste jedes Bild umkopiert werden, das stockt. */
+    private fun pictureOk(s: PlaybackSession) = s.engine.supportsPicture && (s.info.media.width ?: 0) <= 1920
+
 
     @Composable
     private fun Controls(s: PlaybackSession, switchEngine: (String) -> Unit, playNext: (String) -> Unit, reload: () -> Unit, exit: () -> Unit) {
@@ -443,6 +448,9 @@ class PlayerActivity : ComponentActivity() {
         var bwOpen by remember { mutableStateOf(PlayerSettings.bandwidthOpen(ctx)) }
         var autoplay by remember { mutableStateOf(PlayerSettings.autoplay(ctx)) }
         var testOverlay by remember { mutableStateOf(PlayerSettings.testOverlay(ctx)) }
+        var barIcons by remember { mutableStateOf(PlayerSettings.barIcons(ctx)) }
+        val toggleBw = { bwOpen = !bwOpen; PlayerSettings.setBandwidthOpen(ctx, bwOpen); TestLog.i { "Datenfluss ${if (bwOpen) "an" else "aus"}" } }
+        val toggleTest = { testOverlay = !testOverlay; PlayerSettings.setTestOverlay(ctx, testOverlay); TestLog.i { "Testanzeige ${if (testOverlay) "an" else "aus"}" } }
         val bwLocal = remember { plex.serverIsLocal }
         // Das Datenfluss-Fenster bleibt stehen, auch wenn die Leiste verschwindet – nur die Kachel schließt es wieder
         LaunchedEffect(s) {
@@ -681,10 +689,10 @@ class PlayerActivity : ComponentActivity() {
             if (buffering && seekTarget == null) MediaSpinner(Modifier.align(Alignment.Center), 56.dp)
             if (testOverlay) TestOverlay(s, Modifier.align(Alignment.TopStart).padding(start = 40.dp, top = 32.dp))
 
-            // Datenfluss-Fenster (Einstellungen → Datenfluss): unten links, halb durchsichtig – bleibt, bis man es abschaltet
+            // Datenfluss-Fenster (Einstellungen → Datenfluss): unten rechts, halb durchsichtig – bleibt, bis man es abschaltet
             if (bwOpen) Box(Modifier.fillMaxSize()) {
                 BandwidthPanel(bwHistory, bwNow, bwStream, bwBuffer, bwLocal || s.info.local, s.transcodeSession != null,
-                    Modifier.align(Alignment.BottomStart).padding(start = 48.dp, bottom = if (!osd) 28.dp else if (chaptersOpen) 230.dp else 170.dp),
+                    Modifier.align(Alignment.BottomEnd).padding(end = 48.dp, bottom = if (!osd) 28.dp else if (chaptersOpen) 230.dp else 170.dp),
                     // Play Me spielt eigene Dateien ab, ohne Server
                     title = if (s.info.local) tr("Datenfluss") else tr("Datenfluss vom Server"))
             }
@@ -704,6 +712,16 @@ class PlayerActivity : ComponentActivity() {
                             fun Modifier.anchorAt(a: Anchor) = onGloballyPositioned { c ->
                                 val r = c.boundsInRoot(); anchorPos[a] = androidx.compose.ui.geometry.Offset(r.right, r.top)
                             }
+                            // Wählbare Symbole links (Einstellungen → Symbole in der Leiste); „Bild“ nur, wenn der Decoder es kann
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                val gear = menu != Menu.None && anchor == Anchor.Settings
+                                if ("format" in barIcons) BarIcon(MediaGlyph.PFormat, { openMenu(Menu.Format, Anchor.Settings) }, highlight = gear && menuBack.isEmpty() && menu == Menu.Format)
+                                if ("picture" in barIcons && pictureOk(s)) BarIcon(MediaGlyph.PPicture, { openMenu(Menu.Picture, Anchor.Settings) }, highlight = gear && menuBack.isEmpty() && menu == Menu.Picture)
+                                if ("flow" in barIcons) BarIcon(MediaGlyph.PFlow, { toggleBw(); touch() }, highlight = bwOpen)
+                                if ("test" in barIcons) BarIcon(MediaGlyph.PTest, { toggleTest(); touch() }, highlight = testOverlay)
+                                if ("decoder" in barIcons) BarIcon(MediaGlyph.PDecoder, { openMenu(Menu.Engine, Anchor.Settings) }, highlight = gear && menuBack.isEmpty() && menu == Menu.Engine)
+                            }
+                            Spacer(Modifier.weight(1f))
                             // Zum Anfang · nächste Folge (nur bei Serien, wenn es eine gibt)
                             BarIcon(MediaGlyph.SkipBack, { s.seek(0); touch() })
                             if (next != null) BarIcon(MediaGlyph.SkipNext, { next?.ratingKey?.let(playNext) })
@@ -712,7 +730,8 @@ class PlayerActivity : ComponentActivity() {
                             BarIcon(MediaGlyph.Audio, { openMenu(Menu.Audio, Anchor.Audio) }, Modifier.anchorAt(Anchor.Audio),
                                 highlight = menu != Menu.None && anchor == Anchor.Audio)
                             BarIcon(MediaGlyph.Gear, { openMenu(Menu.Settings, Anchor.Settings) }, Modifier.anchorAt(Anchor.Settings),
-                                highlight = menu != Menu.None && menu != Menu.DecoderInfo && anchor == Anchor.Settings)
+                                highlight = menu != Menu.None && menu != Menu.DecoderInfo && anchor == Anchor.Settings &&
+                                    (menuBack.isNotEmpty() || menu == Menu.Settings))
                         }
                         Spacer(Modifier.height(10.dp))
                         ProgressLine(seekTarget ?: position, duration, seekTarget != null, intro, credits, onSeek = { seekBy(it) },
@@ -780,12 +799,13 @@ class PlayerActivity : ComponentActivity() {
                                 RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp)))
                     }
                     key(menu) {
-                        MenuPage(menu, s, playing = playing, bwOpen = bwOpen, autoplay = autoplay, testOverlay = testOverlay,
+                        MenuPage(menu, s, playing = playing, bwOpen = bwOpen, autoplay = autoplay, testOverlay = testOverlay, barIcons = barIcons,
+                            toggleBarIcon = { k -> barIcons = if (k in barIcons) barIcons - k else barIcons + k; PlayerSettings.setBarIcons(ctx, barIcons) },
                             close = { menu = Menu.None }, back = { closeSub() }, sub = { openSub(it) },
                             changeQuality = { changeQuality(it) },
-                            toggleBw = { bwOpen = !bwOpen; PlayerSettings.setBandwidthOpen(ctx, bwOpen); TestLog.i { "Datenfluss ${if (bwOpen) "an" else "aus"}" } },
+                            toggleBw = toggleBw,
                             toggleAutoplay = { autoplay = !autoplay; PlayerSettings.setAutoplay(ctx, autoplay); TestLog.i { "Automatische Wiedergabe ${if (autoplay) "an" else "aus"}" } },
-                            toggleTest = { testOverlay = !testOverlay; PlayerSettings.setTestOverlay(ctx, testOverlay); TestLog.i { "Testanzeige ${if (testOverlay) "an" else "aus"}" } },
+                            toggleTest = toggleTest,
                             pickDecoder = { mode ->
                                 menu = Menu.None
                                 val before = PlayerSettings.decoderFor(ctx, s.info)
@@ -960,6 +980,7 @@ class PlayerActivity : ComponentActivity() {
     /** Inhalt eines Menüfensters (eine Ebene). */
     @Composable
     private fun MenuPage(menu: Menu, s: PlaybackSession, playing: Boolean, bwOpen: Boolean, autoplay: Boolean, testOverlay: Boolean,
+                         barIcons: Set<String>, toggleBarIcon: (String) -> Unit,
                          close: () -> Unit, back: () -> Unit, sub: (Menu) -> Unit, changeQuality: (Int) -> Unit,
                          toggleBw: () -> Unit, toggleAutoplay: () -> Unit, toggleTest: () -> Unit, pickDecoder: (String) -> Unit,
                          toggleRemember: () -> Unit) {
@@ -974,10 +995,20 @@ class PlayerActivity : ComponentActivity() {
                 if (!s.info.local) PopRow(tr("Qualität"), { sub(Menu.Quality) }, f(), subtitle = PlayerSettings.qualityName(s.kbps), chevron = true)
                 PopRow(tr("Anzeigemodus"), { sub(Menu.Format) }, f(), subtitle = fitName(s.fit), chevron = true)
                 PopRow(tr("Decoder"), { sub(Menu.Engine) }, subtitle = PlayerSettings.xvidLabel(PlayerSettings.decoderFor(ctx, s.info)) + " · " + PlayerSettings.decoderSource(ctx, s.info), chevron = true)
+                PopRow(tr("Symbole in der Leiste"), { sub(Menu.BarIcons) }, subtitle = tr("Links über dem Fortschritt"), chevron = true)
                 PopLine()
-                PopRow(tr("Datenfluss"), toggleBw, subtitle = tr("Fenster unten links"), checked = bwOpen, gold = bwOpen)
+                PopRow(tr("Datenfluss"), toggleBw, subtitle = tr("Fenster unten rechts"), checked = bwOpen, gold = bwOpen)
                 if (s.info.item.isEpisode) PopRow(tr("Automatische Wiedergabe"), toggleAutoplay,
                     subtitle = if (autoplay) tr("Nächste Folge startet von selbst") else tr("Nächste Folge nur auf Knopfdruck"), checked = autoplay, gold = autoplay)
+            }
+            Menu.BarIcons -> PopPanel {
+                val first = rememberFirst()
+                PopHeader(tr("Symbole in der Leiste"), back)
+                listOf("format" to tr("Anzeigemodus"), "picture" to tr("Bild"), "flow" to tr("Datenfluss"), "test" to tr("Testanzeige"), "decoder" to tr("Decoder")).forEachIndexed { i, (k, label) ->
+                    val on = k in barIcons
+                    PopRow(label, { toggleBarIcon(k) }, if (i == 0) Modifier.focusRequester(first) else Modifier,
+                        subtitle = if (k == "picture") tr("Nur wenn der Decoder es kann") else null, checked = on, gold = on)
+                }
             }
             Menu.Quality -> PopPanel {
                 val first = rememberFirst()
@@ -1053,10 +1084,11 @@ class PlayerActivity : ComponentActivity() {
                     PopRow(PlayerSettings.xvidLabel(m), { pickDecoder(m) }, if (m == cur) Modifier.focusRequester(first) else Modifier, checked = m == cur)
                 }
                 PopLine()
-                val picOk = s.engine.supportsPicture
+                val picOk = pictureOk(s)
                 PopRow(tr("Bild"), { sub(Menu.Picture) }, enabled = picOk, chevron = picOk,
                     subtitle = when {
                         picOk -> tr("Helligkeit, Kontrast, Sättigung, Gamma")
+                        s.engine.supportsPicture -> tr("Bei 4K nicht möglich – das Bild würde stocken")
                         s.engineName == PlayerSettings.ENGINE_MPV -> tr("Mit Chip bei Xvid/AVI nicht möglich")
                         else -> tr("Mit dem Android-Player nicht möglich")
                     })
@@ -1323,8 +1355,10 @@ class PlayerActivity : ComponentActivity() {
     @Composable
     private fun SuggestCard(kbps: Int, modifier: Modifier, onAccept: () -> Unit, onDecline: () -> Unit) {
         val f = remember { FocusRequester() }
-        LaunchedEffect(Unit) { delay(50); runCatching { f.requestFocus() } }
-        Column(modifier.width(560.dp).frosted(RoundedCornerShape(24.dp)).trapFocus().padding(20.dp)) {
+        // Fokus festhalten: schließt sich gerade ein Menü oder geht die Leiste auf, holt sich das Fenster den Fokus zurück
+        var hasFocus by remember { mutableStateOf(false) }
+        LaunchedEffect(Unit) { delay(50); while (true) { if (!hasFocus) runCatching { f.requestFocus() }; delay(300) } }
+        Column(modifier.width(560.dp).frosted(RoundedCornerShape(24.dp)).onFocusChanged { hasFocus = it.hasFocus }.trapFocus().padding(20.dp)) {
             Text(tr("Die Wiedergabe stockt."), color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Medium)
             Text(tr("Auf %s umwandeln lassen? Das Bild wird etwas schlechter, läuft aber flüssig.").format(PlayerSettings.qualityName(kbps)),
                 color = MediaUi.Soft, fontSize = 14.sp, modifier = Modifier.padding(top = 4.dp, bottom = 14.dp))

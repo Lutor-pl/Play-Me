@@ -375,6 +375,11 @@ object PlayerSettings {
     /** Testanzeige im Bild (Messwerte des Players), einschaltbar im Decoder-Menü. */
     fun testOverlay(c: Context) = sp(c).getBoolean("test_overlay", false)
     fun setTestOverlay(c: Context, on: Boolean) = sp(c).edit().putBoolean("test_overlay", on).apply()
+
+    /** Wählbare Symbole links über dem Fortschritt (Einstellungen → Symbole in der Leiste). */
+    val BAR_ICONS = listOf("format", "picture", "flow", "test", "decoder")
+    fun barIcons(c: Context): Set<String> = sp(c).getString("bar_icons", "format,picture")!!.split(',').filter { it in BAR_ICONS }.toSet()
+    fun setBarIcons(c: Context, icons: Set<String>) = sp(c).edit().putString("bar_icons", BAR_ICONS.filter { it in icons }.joinToString(",")).apply()
     /** Datenfluss-Fenster im Player (Einstellungen → Datenfluss). */
     fun bandwidthOpen(c: Context) = sp(c).getBoolean("bandwidth_open", false)
     fun setBandwidthOpen(c: Context, on: Boolean) = sp(c).edit().putBoolean("bandwidth_open", on).apply()
