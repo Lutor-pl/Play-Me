@@ -63,6 +63,10 @@ Right after plugging in a drive, Android scans it for its media database. With m
 
 *All titles, shares and pictures in the screenshots are made up.*
 
+## Interactive preview
+
+**[Try it in your browser →](https://lutor-pl.github.io/Play-Me/vorschau/)** – a small interactive preview of Play Me (Continue watching, side menu with sources, folders, search, player with chapters and music with the Aurora animation). Arrow keys, Enter and Esc – hold Enter for the long-press menu – or tap on a phone. Source: [`vorschau/index.html`](vorschau/index.html). All content is invented.
+
 ## Installation
 
 Download the APK from [Releases](https://github.com/Lutor-pl/Play-Me/releases) and install it on your TV, e.g. with a file manager from a USB stick or via ADB:

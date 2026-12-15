@@ -63,6 +63,10 @@ Gleich nach dem Einstecken liest Android die Platte für seine Mediendatenbank e
 
 *Alle Titel, Freigaben und Bilder in den Screenshots sind erfunden.*
 
+## Vorschau zum Ausprobieren
+
+**[Direkt im Browser ausprobieren →](https://lutor-pl.github.io/Play-Me/vorschau/)** – eine kleine bedienbare Vorschau von Play Me (Weiterschauen, Seitenmenü mit Quellen, Ordner, Suche, Player mit Kapiteln und Musik mit der Aurora-Animation). Pfeiltasten, Enter und Esc – Enter lange halten öffnet das Menü bei langem Druck –, am Handy antippen. Quelle: [`vorschau/index.html`](vorschau/index.html). Alle Inhalte sind erfunden.
+
 ## Installation
 
 Die APK unter [Releases](https://github.com/Lutor-pl/Play-Me/releases) laden und auf dem Fernseher installieren, z. B. mit einem Dateimanager vom USB-Stick oder per ADB:
